@@ -229,3 +229,12 @@ svg.ring{width:92px;height:92px}
 .verses.flow .v .n{margin-right:3px}
 .memo-ico{border:0;background:var(--soft);color:var(--accent);border-radius:6px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;padding:0;margin:0 2px}
 .memo-ico svg{width:13px;height:13px}
+
+/* 줄 간격 · 도구 줄 */
+:root{--lh:1.9}
+.verses{line-height:var(--lh)}
+.read-tools{display:flex;justify-content:space-between;align-items:center;padding:8px 16px 0;gap:6px;flex-wrap:wrap}
+.rt-group{display:flex;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:2px}
+.read-tools .rt-group button{min-width:40px;height:38px}
+.rt-lab{font-size:12px;margin-left:3px;font-weight:700}
+.read-tools svg{width:19px;height:19px}

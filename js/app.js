@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.2.0';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.3.0';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -234,11 +234,12 @@ function showKeyScreen() {
 function enterApp() { go('home'); syncNow(); }
 
 /* ---------- 설정 ---------- */
-const settings = () => Object.assign({ theme: 'paper', fs: 18, layout: 'lines' }, getSingle('settings') || {});
+const settings = () => Object.assign({ theme: 'paper', fs: 18, lh: 1.9, layout: 'lines' }, getSingle('settings') || {});
 function applySettings() {
   const s = settings();
   document.body.dataset.theme = s.theme;
   document.documentElement.style.setProperty('--fs', s.fs + 'px');
+  document.documentElement.style.setProperty('--lh', String(s.lh));
   const tc = { paper: '#F7F3EA', navy: '#13294B', green: '#F1F4EE' }[s.theme];
   $('meta[name="theme-color"]').setAttribute('content', tc);
 }
@@ -559,6 +560,7 @@ function renderRead(keepScroll) {
   }
   if (sel.size) renderActionBar();
 }
+const LH_MIN = 1.3, LH_MAX = 2.7;
 function renderReadTools() {
   const s = settings();
   $$('#read-tools [data-rt]').forEach(b => {
@@ -566,6 +568,8 @@ function renderReadTools() {
     if (r === 'flow' || r === 'lines') b.setAttribute('aria-pressed', String(s.layout === r));
     if (r === 'fs-') b.disabled = s.fs <= 14;
     if (r === 'fs+') b.disabled = s.fs >= 28;
+    if (r === 'lh-') b.disabled = s.lh <= LH_MIN;
+    if (r === 'lh+') b.disabled = s.lh >= LH_MAX;
   });
 }
 function readTool(r) {
@@ -574,6 +578,10 @@ function readTool(r) {
     const fs = Math.max(14, Math.min(28, s.fs + (r === 'fs+' ? 2 : -2)));
     if (fs === s.fs) return;
     updateSettings({ fs }); renderReadTools(); toast(`글자 크기 ${fs}`);
+  } else if (r === 'lh-' || r === 'lh+') {
+    const lh = Math.round(Math.max(LH_MIN, Math.min(LH_MAX, s.lh + (r === 'lh+' ? 0.2 : -0.2))) * 10) / 10;
+    if (lh === s.lh) return;
+    updateSettings({ lh }); renderReadTools(); toast(`줄 간격 ${lh.toFixed(1)}`);
   } else if (r !== s.layout) {
     updateSettings({ layout: r }); renderRead(true); toast(r === 'flow' ? '붙여보기' : '들여보기');
   }

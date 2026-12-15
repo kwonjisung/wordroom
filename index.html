@@ -16,7 +16,7 @@
   <div id="loading" class="loading">
     <div class="loading-title">말씀 서재</div>
     <div class="loading-sub">개역한글 성경을 불러오는 중…</div>
-    <div class="loading-sub" style="font-size:11px">v1.2.0 #009</div>
+    <div class="loading-sub" style="font-size:11px">v1.3.0 #009</div>
   </div>
 
   <!-- 내 키 입력 -->
@@ -48,14 +48,21 @@
       <button class="icon-btn serif fs-btn" id="btn-font" type="button" aria-label="글자 크기">가</button>
     </header>
     <div class="scroll" id="read-scroll">
-      <div class="read-meta"><span class="tag">개역한글</span><span class="muted small grow" id="read-meta"></span>
-        <div class="read-tools" id="read-tools" role="toolbar" aria-label="보기 설정">
+      <div class="read-meta"><span class="tag">개역한글</span><span class="muted small grow" id="read-meta"></span></div>
+      <div class="read-tools" id="read-tools" role="toolbar" aria-label="보기 설정">
+        <div class="rt-group" role="group" aria-label="글자 크기">
           <button type="button" data-rt="fs-" aria-label="글자 작게" title="글자 작게"><span class="serif" style="font-size:13px">가</span><svg viewBox="0 0 24 24" aria-hidden="true" class="mini"><path d="M6 12h12"/></svg></button>
           <button type="button" data-rt="fs+" aria-label="글자 크게" title="글자 크게"><span class="serif" style="font-size:17px">가</span><svg viewBox="0 0 24 24" aria-hidden="true" class="mini"><path d="M6 12h12M12 6v12"/></svg></button>
-          <i class="rt-sep" aria-hidden="true"></i>
-          <button type="button" data-rt="flow" aria-label="붙여보기 (문단처럼 이어서)" title="붙여보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h10"/></svg></button>
-          <button type="button" data-rt="lines" aria-label="들여보기 (절마다 줄 바꿈)" title="들여보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h1M9 6h11M4 12h1M9 12h11M4 18h1M9 18h11"/></svg></button>
-        </div></div>
+        </div>
+        <div class="rt-group" role="group" aria-label="줄 간격">
+          <button type="button" data-rt="lh-" aria-label="줄 간격 좁게" title="줄 간격 좁게"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h10M10 12h10M10 16h10M5 4v5M3 7l2 2 2-2M5 20v-5M3 17l2-2 2 2"/></svg></button>
+          <button type="button" data-rt="lh+" aria-label="줄 간격 넓게" title="줄 간격 넓게"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5h10M10 12h10M10 19h10M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2"/></svg></button>
+        </div>
+        <div class="rt-group" role="group" aria-label="보기 방식">
+          <button type="button" data-rt="flow" aria-label="붙여보기: 절 번호를 문장 사이에 넣고 한 문단처럼 이어서" title="붙여보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h10"/></svg><span class="rt-lab">붙여</span></button>
+          <button type="button" data-rt="lines" aria-label="들여보기: 절마다 줄 바꿈" title="들여보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h1M9 6h11M4 12h1M9 12h11M4 18h1M9 18h11"/></svg><span class="rt-lab">들여</span></button>
+        </div>
+      </div>
       <article class="verses serif" id="verses"></article>
       <div class="chapter-end">
         <button class="btn primary" id="btn-mark-read" type="button">이 장 읽음 표시</button>
