@@ -1,13 +1,13 @@
 /* 말씀 서재 — 개역한글 성경읽기 앱
  * 성경 본문: data/bible.json (앱에 포함, 오프라인 검색)
- * 개인 기록: localStorage + (선택) 동기화 코드로 온라인 저장(/api/sync, Netlify Function)
+ * 개인 기록: '내 키'로 온라인 저장(/api/sync, Netlify Function) + 기기에 사본 보관(오프라인용)
  */
 (() => {
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
 const APP_VERSION = '1.0.0';
-const DEV_NO = '009';
+const DEV_NO = '010';
 const RELEASED = '2026-12-15';
 
 /* ---------- 기본 유틸 ---------- */
@@ -71,7 +71,7 @@ const LS_KEY = 'malsseum-seojae-v1';
 const LS_LOCAL = 'malsseum-seojae-local-v1';   // 동기화하지 않는 이 기기 설정(최근 검색 등)
 const emptyDoc = () => ({ hl: {}, memo: {}, bm: {}, read: {}, plan: null, settings: null, last: null });
 let DOC = emptyDoc();
-let LOCAL = { syncCode: '', lastSync: 0, syncState: 'local', recent: [] };
+let LOCAL = { syncCode: '', docOwner: '', lastSync: 0, syncState: 'local', recent: [] };
 
 function loadStore() {
   try { DOC = Object.assign(emptyDoc(), JSON.parse(localStorage.getItem(LS_KEY) || '{}')); } catch (e) { DOC = emptyDoc(); }
@@ -113,31 +113,32 @@ async function syncNow(manual) {
   if (!LOCAL.syncCode || syncing) return;
   syncing = true; setSyncState('syncing');
   try {
-    const url = `api/sync?code=${encodeURIComponent(LOCAL.syncCode)}`;
-    const r = await fetch(url, { cache: 'no-store' });
+    const url = 'api/sync';
+    const H = keyHeaders(LOCAL.syncCode);
+    const r = await fetch(url, { cache: 'no-store', headers: H });
     let remote = emptyDoc();
     if (r.ok) remote = (await r.json()).doc || emptyDoc();
     else if (r.status !== 404) throw new Error('get ' + r.status);
     const merged = mergeDocs(DOC, remote);
-    const w = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: merged }) });
+    const w = await fetch(url, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ doc: merged }) });
     if (!w.ok) throw new Error('put ' + w.status);
     const changed = JSON.stringify(merged) !== JSON.stringify(DOC);
     DOC = merged;
     localStorage.setItem(LS_KEY, JSON.stringify(DOC));
     LOCAL.lastSync = now(); setSyncState('ok');
     if (changed) { applySettings(); refreshCurrent(); }
-    if (manual) toast('온라인 저장을 마쳤어요');
+    if (manual) toast('내 키로 저장했어요');
   } catch (e) {
     setSyncState('fail');
-    if (manual) toast('온라인 저장에 실패했어요. 기기에는 저장돼 있어요');
+    if (manual) toast('지금은 온라인에 저장하지 못했어요. 연결되면 다시 저장해요');
   } finally { syncing = false; saveLocal(); }
 }
 function setSyncState(s) { LOCAL.syncState = s; renderSyncPill(); }
 function syncLabel() {
-  if (!LOCAL.syncCode) return '이 기기에만 저장';
+  if (!LOCAL.syncCode) return '키 없음';
   if (LOCAL.syncState === 'syncing') return '저장 중…';
-  if (LOCAL.syncState === 'fail') return '온라인 저장 실패';
-  return `온라인 저장됨 · ${relTime(LOCAL.lastSync) || '대기'}`;
+  if (LOCAL.syncState === 'fail') return '연결 대기 · 기기에 보관 중';
+  return `내 키로 저장됨 · ${relTime(LOCAL.lastSync) || '대기'}`;
 }
 function renderSyncPill() {
   const el = $('#home-sync'); if (!el) return;
@@ -149,6 +150,88 @@ function newSyncCode() {
   const s = [...r].map(x => abc[x % abc.length]).join('');
   return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
 }
+
+/* ---------- 내 키 (로그인 대신 쓰는 개인 저장 키) ---------- */
+const normKey = k => String(k || '').normalize('NFC').trim();
+const keyHeaders = k => ({ 'X-Record-Key': encodeURIComponent(normKey(k)) });
+function keyProblem(k) {
+  k = normKey(k);
+  if (k.length < 8) return '키는 8자 이상으로 정해 주세요';
+  if (k.length > 64) return '키는 64자 이하로 정해 주세요';
+  if (/[\u0000-\u001f]/.test(k)) return '키에 쓸 수 없는 문자가 있어요';
+  return '';
+}
+/* 키 확인: 'found' | 'new' | 'offline' */
+async function checkKey(k) {
+  try {
+    const r = await fetch('api/sync', { cache: 'no-store', headers: keyHeaders(k) });
+    if (r.ok) { const j = await r.json(); return { state: 'found', doc: j.doc || emptyDoc() }; }
+    if (r.status === 404) {
+      const ct = r.headers.get('content-type') || '';
+      return ct.includes('json') ? { state: 'new' } : { state: 'offline' };
+    }
+    return { state: 'offline' };
+  } catch (e) { return { state: 'offline' }; }
+}
+function useKey(k, remote) {
+  k = normKey(k);
+  if (LOCAL.docOwner && LOCAL.docOwner !== k) DOC = emptyDoc();       // 다른 키의 기록은 섞지 않음
+  if (remote) DOC = mergeDocs(DOC, remote);                             // 처음 쓰는 기기의 기록은 키로 합침
+  LOCAL.syncCode = k; LOCAL.docOwner = k; LOCAL.syncState = 'local';
+  localStorage.setItem(LS_KEY, JSON.stringify(DOC)); saveLocal();
+  applySettings();
+}
+function logoutKey() {
+  LOCAL.syncCode = ''; LOCAL.docOwner = ''; LOCAL.lastSync = 0; LOCAL.syncState = 'local';
+  DOC = emptyDoc(); localStorage.setItem(LS_KEY, JSON.stringify(DOC)); saveLocal();
+  applySettings(); showKeyScreen();
+}
+function maskKey(k) { return k.length <= 4 ? '••••' : k.slice(0, 2) + '•'.repeat(Math.min(10, k.length - 4)) + k.slice(-2); }
+
+function showKeyScreen() {
+  show('key');
+  let pendingNew = '';
+  const draw = (msg) => {
+    $('#key-body').innerHTML = `<div class="stack">
+      <div class="key-hero"><div class="serif" style="font-size:30px;font-weight:700">말씀 서재</div>
+        <div class="muted" style="font-size:14px;line-height:1.7">형광펜·메모·북마크·읽은 장·통독 계획을<br><b style="color:var(--ink)">내 키</b>로 온라인에 저장해요.<br>다른 기기에서도 같은 키를 넣으면 그대로 이어져요.</div></div>
+      <label class="field"><span>내 키</span>
+        <div class="key-input"><input id="key-in" type="password" autocomplete="current-password" placeholder="8자 이상 (예: 나만 아는 문장)" value="${esc(pendingNew)}">
+        <button type="button" class="link" id="key-eye">보기</button></div></label>
+      ${msg ? `<div class="notice">${msg}</div>` : ''}
+      ${pendingNew ? `<button class="btn primary block" type="button" id="key-create">이 키로 새로 시작하기</button>
+        <button class="btn ghost block" type="button" id="key-cancel">다시 입력하기</button>`
+      : `<button class="btn primary block" type="button" id="key-go">시작하기</button>
+        <button class="btn ghost block" type="button" id="key-gen">키 자동으로 만들기</button>`}
+      <div class="muted small" style="line-height:1.6">· 키는 비밀번호와 같아요. 다른 사람에게 알려주지 마세요.<br>· 키를 잊으면 기록을 찾을 수 없어요. 꼭 따로 적어 두세요.<br>· 성경 본문은 앱 안에 있어 키 없이도 읽고 검색할 수 있어요.</div>
+      <div class="muted small" style="text-align:center"><button type="button" class="ver-btn" data-ver>말씀 서재 v${APP_VERSION} #${DEV_NO}</button></div></div>`;
+    const inp = $('#key-in');
+    $('#key-eye').onclick = () => { inp.type = inp.type === 'password' ? 'text' : 'password'; $('#key-eye').textContent = inp.type === 'password' ? '보기' : '숨기기'; };
+    const go1 = $('#key-go');
+    if (go1) {
+      inp.onkeydown = e => { if (e.key === 'Enter') go1.click(); };
+      go1.onclick = async () => {
+        const k = normKey(inp.value); const bad = keyProblem(k); if (bad) { draw(bad); return; }
+        go1.disabled = true; go1.textContent = '확인 중…';
+        const res = await checkKey(k);
+        if (res.state === 'found') { useKey(k, res.doc); enterApp(); toast('기록을 불러왔어요'); }
+        else if (res.state === 'new') { pendingNew = k; draw('처음 쓰는 키예요. 오타가 없는지 확인하고 이 키로 새로 시작할지 정해 주세요.'); $('#key-in').type = 'text'; }
+        else { useKey(k, null); enterApp(); toast('지금은 온라인에 연결할 수 없어요. 기기에 보관했다가 연결되면 저장해요'); }
+      };
+    }
+    const gen = $('#key-gen');
+    if (gen) gen.onclick = () => { pendingNew = newSyncCode(); draw('키를 만들었어요. 이 키를 꼭 따로 적어 두세요.'); $('#key-in').type = 'text'; };
+    const cr = $('#key-create');
+    if (cr) cr.onclick = async () => {
+      const k = normKey($('#key-in').value); const bad = keyProblem(k); if (bad) { pendingNew = ''; draw(bad); return; }
+      if (k !== pendingNew) { const res = await checkKey(k); if (res.state === 'found') { useKey(k, res.doc); enterApp(); toast('기록을 불러왔어요'); return; } }
+      useKey(k, null); enterApp(); await syncNow(true);
+    };
+    const cc = $('#key-cancel'); if (cc) cc.onclick = () => { pendingNew = ''; draw(); };
+  };
+  draw();
+}
+function enterApp() { go('home'); syncNow(); }
 
 /* ---------- 설정 ---------- */
 const settings = () => Object.assign({ theme: 'paper', fs: 18 }, getSingle('settings') || {});
@@ -165,7 +248,7 @@ function updateSettings(p) { setSingle('settings', Object.assign(settings(), p))
 let TAB = 'home';
 function show(screen) {
   $$('.screen').forEach(s => s.hidden = s.id !== 'screen-' + screen);
-  $('#tabbar').hidden = screen === 'plan';
+  $('#tabbar').hidden = screen === 'plan' || screen === 'key';
   if (['home', 'read', 'search', 'records'].includes(screen)) {
     TAB = screen;
     $$('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === screen));
@@ -338,7 +421,7 @@ function renderHome() {
     h += `<button class="rec" type="button" data-jump="${k}"><div class="r1"><span>${esc(refLabel(b, c, v))} · 최근 메모</span><span>${relTime(e.t)}</span></div>
       <div class="r2">${esc(stripSup(BOOKS[b].c[c - 1][v - 1]))}</div><div class="r3">${esc(e.v)}</div></button>`;
   }
-  h += `<div class="muted small" style="text-align:center;padding-top:6px">말씀 서재 v${APP_VERSION} · 개발 ${DEV_NO}</div>`;
+  h += `<div class="muted small" style="text-align:center;padding-top:6px"><button type="button" class="ver-btn" data-ver>말씀 서재 v${APP_VERSION} #${DEV_NO}</button></div>`;
   const body = $('#home-body'); body.innerHTML = `<div class="stack">${h}</div>`;
   body.onclick = e => {
     const a = e.target.closest('[data-act],[data-toggle],[data-open-ch],[data-rec],[data-jump]'); if (!a) return;
@@ -643,27 +726,23 @@ function renderRecords() {
   } else {
     h += `<div class="stack">
       <div class="field"><span>테마</span>${themeRow()}</div>
-      <div class="card stack" style="gap:10px"><b>온라인 저장</b>
-        <div class="muted small" style="line-height:1.6">형광펜·메모·북마크·읽은 장·통독 계획을 온라인에 저장해 다른 기기에서도 이어 쓸 수 있어요. 성경 본문은 앱 안에 있어 저장하지 않아요. 같은 <b>동기화 코드</b>를 다른 기기에 입력하면 기록이 합쳐져요.</div>
-        ${LOCAL.syncCode ? `<div class="row-between"><span>내 코드 <b style="font-size:16px;letter-spacing:1px">${esc(LOCAL.syncCode)}</b></span><button class="link" type="button" data-s="copy">복사</button></div>
-          <div class="muted small">${esc(syncLabel())}</div>
-          <button class="btn primary block" type="button" data-s="sync">지금 저장하기</button>
-          <button class="btn ghost block" type="button" data-s="off">이 기기 연결 해제</button>
-          <div class="muted small">코드는 비밀번호처럼 다른 사람에게 알려주지 마세요.</div>`
-        : `<button class="btn primary block" type="button" data-s="new">새 동기화 코드 만들기</button>
-          <label class="field"><span>다른 기기에서 만든 코드가 있다면</span><input id="sync-in" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters"></label>
-          <button class="btn ghost block" type="button" data-s="join">이 코드로 연결</button>`}
+      <div class="card stack" style="gap:10px"><b>내 키</b>
+        <div class="muted small" style="line-height:1.6">형광펜·메모·북마크·읽은 장·통독 계획은 이 키로 온라인에 저장돼요. 다른 기기에서 같은 키를 넣으면 이어서 쓸 수 있어요.</div>
+        <div class="row-between"><b style="font-size:16px;letter-spacing:1px" id="key-show">${esc(maskKey(LOCAL.syncCode))}</b>
+          <span><button class="link" type="button" data-s="reveal">보기</button><button class="link" type="button" data-s="copy">복사</button></span></div>
+        <div class="muted small">${esc(syncLabel())}</div>
+        <button class="btn primary block" type="button" data-s="sync">지금 저장하기</button>
+        <button class="btn ghost block" type="button" data-s="off">다른 키로 바꾸기 (이 기기에서 나가기)</button>
       </div>
       <div class="card stack" style="gap:10px"><b>백업 파일</b>
         <div class="muted small">기록을 파일로 내려받거나, 받아둔 파일을 다시 불러와 합칠 수 있어요.</div>
         <div class="chapter-nav"><button class="btn ghost" type="button" data-s="export">내보내기</button><button class="btn ghost" type="button" data-s="import">불러오기</button></div>
         <input type="file" id="imp-file" accept="application/json,.json" hidden></div>
       <div class="card stack" style="gap:8px"><b>앱 정보</b>
-        <div class="row-between small"><span class="muted">버전</span><b>v${APP_VERSION}</b></div>
-        <div class="row-between small"><span class="muted">개발 번호</span><b>${DEV_NO}</b></div>
+        <button type="button" class="row-between small ver-row" data-ver><span class="muted">버전</span><b>v${APP_VERSION} #${DEV_NO}</b></button>
         <div class="row-between small"><span class="muted">업데이트</span><span>${fmtYMD(RELEASED)}</span></div>
         <div class="row-between small"><span class="muted">성경 본문</span><span>개역한글 · 66권 1,189장 31,101절</span></div></div>
-      <div class="muted small" style="text-align:center">말씀 서재 v${APP_VERSION} · 개발 ${DEV_NO}</div></div>`;
+      <div class="muted small" style="text-align:center"><button type="button" class="ver-btn" data-ver>말씀 서재 v${APP_VERSION} #${DEV_NO}</button></div></div>`;
   }
   body.innerHTML = h;
   $('#records-seg').onclick = e => { const x = e.target.closest('[data-seg]'); if (!x) return; recTab = x.dataset.seg; renderRecords(); body.scrollTop = 0; };
@@ -673,11 +752,10 @@ function renderRecords() {
     if (x.dataset.bookOpen) { go('read'); openToc(+x.dataset.bookOpen); return; }
     if (x.dataset.theme) { updateSettings({ theme: x.dataset.theme }); renderRecords(); return; }
     const s = x.dataset.s; if (!s) return;
-    if (s === 'new') { LOCAL.syncCode = newSyncCode(); saveLocal(); renderRecords(); await syncNow(true); renderRecords(); }
-    if (s === 'join') { const v = ($('#sync-in').value || '').trim().toUpperCase(); if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(v)) { toast('코드 형식은 XXXX-XXXX-XXXX 예요'); return; } LOCAL.syncCode = v; saveLocal(); await syncNow(true); renderRecords(); }
+    if (s === 'reveal') { const el = $('#key-show'); const shown = el.textContent === LOCAL.syncCode; el.textContent = shown ? maskKey(LOCAL.syncCode) : LOCAL.syncCode; x.textContent = shown ? '보기' : '숨기기'; return; }
     if (s === 'sync') { await syncNow(true); renderRecords(); }
-    if (s === 'off') { LOCAL.syncCode = ''; LOCAL.syncState = 'local'; saveLocal(); renderRecords(); toast('이 기기는 연결을 해제했어요 (기록은 남아 있어요)'); }
-    if (s === 'copy') { try { await navigator.clipboard.writeText(LOCAL.syncCode); toast('코드를 복사했어요'); } catch (er) { toast(LOCAL.syncCode); } }
+    if (s === 'off') { openLogout(); return; }
+    if (s === 'copy') { try { await navigator.clipboard.writeText(LOCAL.syncCode); toast('키를 복사했어요'); } catch (er) { toast('복사할 수 없는 환경이에요'); } }
     if (s === 'export') {
       const blob = new Blob([JSON.stringify({ app: 'malsseum-seojae', v: 1, exported: new Date().toISOString(), doc: DOC }, null, 1)], { type: 'application/json' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `말씀서재-기록-${todayStr()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -691,6 +769,44 @@ function renderRecords() {
     catch (er) { toast('불러올 수 없는 파일이에요'); }
   };
 }
+
+function openLogout() {
+  openSheet('다른 키로 바꾸기', `<div class="stack">
+    <div style="font-size:14px;line-height:1.7">먼저 지금 기록을 내 키로 저장한 뒤, 이 기기에서 기록을 지우고 키 입력 화면으로 돌아가요. 같은 키를 다시 넣으면 기록은 그대로 돌아와요.</div>
+    <div class="notice" id="lo-msg">저장 상태: ${esc(syncLabel())}</div>
+    <button class="btn primary block" type="button" id="lo-go">저장하고 나가기</button>
+    <button class="btn ghost block" type="button" data-close>취소</button></div>`, sh => {
+    $$('[data-close]', sh).forEach(b => b.onclick = closeSheet);
+    $('#lo-go', sh).onclick = async () => {
+      const btn = $('#lo-go', sh); btn.disabled = true; btn.textContent = '저장 중…';
+      await syncNow();
+      if (LOCAL.syncState !== 'ok') {
+        $('#lo-msg', sh).innerHTML = '<b>온라인에 저장하지 못했어요.</b> 지금 나가면 아직 저장 안 된 기록이 사라질 수 있어요.';
+        btn.disabled = false; btn.textContent = '그래도 나가기';
+        btn.onclick = () => { closeSheet(); logoutKey(); };
+        return;
+      }
+      closeSheet(); logoutKey(); toast('나갔어요. 같은 키로 다시 들어올 수 있어요');
+    };
+  });
+}
+
+/* ---------- 버전 히스토리 (버전 정보 3번 누르기) ---------- */
+let verTaps = 0, verTimer = null;
+function tapVersion() {
+  verTaps++; clearTimeout(verTimer);
+  if (verTaps >= 3) { verTaps = 0; openVersionHistory(); return; }
+  verTimer = setTimeout(() => { verTaps = 0; }, 1200);
+}
+async function openVersionHistory() {
+  let list = [];
+  try { list = (await (await fetch('data/versions.json', { cache: 'no-store' })).json()).history || []; }
+  catch (e) { toast('버전 기록을 불러오지 못했어요'); return; }
+  openSheet('버전 히스토리', list.map(v => `<div class="ver-item">
+    <div class="row-between"><b>${v.no ? '#' + esc(v.no) : '시작'} · ${esc(v.title)}</b><span class="muted small">v${esc(v.version)} · ${esc(fmtYMD(v.date))}</span></div>
+    <ul>${(v.changes || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join('') || '<div class="empty">기록이 없어요</div>');
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-ver]')) tapVersion(); });
 
 /* ---------- 이벤트 연결 ---------- */
 function bind() {
@@ -761,9 +877,9 @@ async function start() {
   catch (e) { $('#loading').innerHTML = `<div class="loading-title">불러오기 실패</div><div class="loading-sub">${esc(e.message)}</div>`; return; }
   $('#loading').hidden = true;
   const last = getSingle('last'); if (last && BOOKS[last.b] && BOOKS[last.b].c[last.c - 1]) cur = { b: last.b, c: last.c };
-  go('home');
+  if (LOCAL.syncCode) { if (!LOCAL.docOwner) LOCAL.docOwner = LOCAL.syncCode; enterApp(); }
+  else showKeyScreen();
   setTimeout(buildFlat, 300);
-  if (LOCAL.syncCode) syncNow();
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
