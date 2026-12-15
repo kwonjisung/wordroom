@@ -5,6 +5,11 @@
 (() => {
 'use strict';
 
+/* ---------- 버전 정보 ---------- */
+const APP_VERSION = '1.0.0';
+const DEV_NO = '009';
+const RELEASED = '2026-12-15';
+
 /* ---------- 기본 유틸 ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -333,6 +338,7 @@ function renderHome() {
     h += `<button class="rec" type="button" data-jump="${k}"><div class="r1"><span>${esc(refLabel(b, c, v))} · 최근 메모</span><span>${relTime(e.t)}</span></div>
       <div class="r2">${esc(stripSup(BOOKS[b].c[c - 1][v - 1]))}</div><div class="r3">${esc(e.v)}</div></button>`;
   }
+  h += `<div class="muted small" style="text-align:center;padding-top:6px">말씀 서재 v${APP_VERSION} · 개발 ${DEV_NO}</div>`;
   const body = $('#home-body'); body.innerHTML = `<div class="stack">${h}</div>`;
   body.onclick = e => {
     const a = e.target.closest('[data-act],[data-toggle],[data-open-ch],[data-rec],[data-jump]'); if (!a) return;
@@ -652,7 +658,12 @@ function renderRecords() {
         <div class="muted small">기록을 파일로 내려받거나, 받아둔 파일을 다시 불러와 합칠 수 있어요.</div>
         <div class="chapter-nav"><button class="btn ghost" type="button" data-s="export">내보내기</button><button class="btn ghost" type="button" data-s="import">불러오기</button></div>
         <input type="file" id="imp-file" accept="application/json,.json" hidden></div>
-      <div class="muted small" style="text-align:center">본문: 개역한글 · 66권 1,189장 31,101절</div></div>`;
+      <div class="card stack" style="gap:8px"><b>앱 정보</b>
+        <div class="row-between small"><span class="muted">버전</span><b>v${APP_VERSION}</b></div>
+        <div class="row-between small"><span class="muted">개발 번호</span><b>${DEV_NO}</b></div>
+        <div class="row-between small"><span class="muted">업데이트</span><span>${fmtYMD(RELEASED)}</span></div>
+        <div class="row-between small"><span class="muted">성경 본문</span><span>개역한글 · 66권 1,189장 31,101절</span></div></div>
+      <div class="muted small" style="text-align:center">말씀 서재 v${APP_VERSION} · 개발 ${DEV_NO}</div></div>`;
   }
   body.innerHTML = h;
   $('#records-seg').onclick = e => { const x = e.target.closest('[data-seg]'); if (!x) return; recTab = x.dataset.seg; renderRecords(); body.scrollTop = 0; };
