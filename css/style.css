@@ -210,3 +210,22 @@ svg.ring{width:92px;height:92px}
 .ver-item:last-child{border-bottom:0}
 .ver-item b{font-size:14px}
 .ver-item ul{margin:8px 0 0;padding-left:18px;font-size:13px;line-height:1.65;color:var(--ink)}
+
+/* 보기 도구: 글자 크기 · 붙여보기/들여보기 */
+.read-meta{padding-right:16px}
+.read-tools{display:flex;align-items:center;gap:2px;flex:none}
+.read-tools button{min-width:40px;height:40px;border:0;background:transparent;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:0;color:var(--ink);padding:0 4px}
+.read-tools button:hover{background:var(--soft)}
+.read-tools button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.read-tools button:disabled{opacity:.35}
+.read-tools svg{width:20px;height:20px}
+.read-tools svg.mini{width:11px;height:11px;stroke-width:2.6;margin-left:1px}
+.rt-sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+.verses.lines .v{padding-left:calc(1.5em + 4px);text-indent:-1.5em}
+.verses.lines .v .n{display:inline-block;min-width:1.2em;text-indent:0;text-align:right;margin-right:.3em}
+.verses.lines .memo{margin-left:1.5em;width:calc(100% - 1.5em)}
+.verses.flow .flow-p{margin:0}
+.verses.flow .v{display:inline;margin:0;padding:2px 1px;border-radius:4px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.verses.flow .v .n{margin-right:3px}
+.memo-ico{border:0;background:var(--soft);color:var(--accent);border-radius:6px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;padding:0;margin:0 2px}
+.memo-ico svg{width:13px;height:13px}

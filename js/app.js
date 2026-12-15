@@ -7,7 +7,7 @@
 
 /* ---------- 버전 정보 ---------- */
 const APP_VERSION = '1.0.0';
-const DEV_NO = '010';
+const DEV_NO = '011';
 const RELEASED = '2026-12-15';
 
 /* ---------- 기본 유틸 ---------- */
@@ -234,7 +234,7 @@ function showKeyScreen() {
 function enterApp() { go('home'); syncNow(); }
 
 /* ---------- 설정 ---------- */
-const settings = () => Object.assign({ theme: 'paper', fs: 18 }, getSingle('settings') || {});
+const settings = () => Object.assign({ theme: 'paper', fs: 18, layout: 'lines' }, getSingle('settings') || {});
 function applySettings() {
   const s = settings();
   document.body.dataset.theme = s.theme;
@@ -523,18 +523,26 @@ function openRead(b, c, v) { cur = { b, c }; flashV = v || 0; setSingle('last', 
 function renderRead(keepScroll) {
   const { b, c } = cur; const bk = BOOKS[b];
   $('#read-title').textContent = `${bk.n} ${c}장`;
-  $('#read-meta').textContent = `${b < OT_COUNT ? '구약' : '신약'} · ${bk.c.length}장 중 ${c}장 · ${bk.c[c - 1].length}절`;
+  $('#read-meta').textContent = `${b < OT_COUNT ? '구약' : '신약'} · ${bk.c[c - 1].length}절`;
   const vs = bk.c[c - 1];
+  const flow = settings().layout === 'flow';
   let h = '';
   vs.forEach((t, i) => {
     const v = i + 1, k = `${b}:${c}:${v}`;
     const hl = getV('hl', k), memo = getV('memo', k), bm = getV('bm', k);
     const m = t.match(/^(\{[^}]*\})\s*(.*)$/);
     const body = m ? `<span class="sup">${esc(m[1])}</span> ${esc(m[2])}` : esc(t);
-    h += `<p class="v ${sel.has(v) ? 'sel' : ''}" data-v="${v}"><span class="n">${v}</span><span class="t ${hl ? 'hl-' + hl : ''}">${body}</span>${bm ? '<span class="bm" aria-label="북마크"></span>' : ''}</p>`;
-    if (memo) h += `<button class="memo" type="button" data-memo="${v}">${ICON_PEN}<span>${esc(memo)}</span></button>`;
+    const tag = flow ? 'span' : 'p';
+    h += `<${tag} class="v ${sel.has(v) ? 'sel' : ''}" data-v="${v}"><span class="n">${v}</span><span class="t ${hl ? 'hl-' + hl : ''}">${body}</span>${bm ? '<span class="bm" aria-label="북마크"></span>' : ''}</${tag}>`;
+    if (memo) h += flow
+      ? `<button class="memo-ico" type="button" data-memo="${v}" aria-label="${v}절 메모 보기">${ICON_PEN}</button> `
+      : `<button class="memo" type="button" data-memo="${v}">${ICON_PEN}<span>${esc(memo)}</span></button>`;
+    else if (flow) h += ' ';
   });
-  $('#verses').innerHTML = h;
+  const box = $('#verses');
+  box.classList.toggle('flow', flow); box.classList.toggle('lines', !flow);
+  box.innerHTML = flow ? `<p class="flow-p">${h}</p>` : h;
+  renderReadTools();
   const rd = getV('read', `${b}:${c}`);
   const mr = $('#btn-mark-read');
   mr.textContent = rd ? `✓ 읽음 (${fmtMD(rd)}) · 취소` : '이 장 읽음 표시';
@@ -550,6 +558,25 @@ function renderRead(keepScroll) {
     }
   }
   if (sel.size) renderActionBar();
+}
+function renderReadTools() {
+  const s = settings();
+  $$('#read-tools [data-rt]').forEach(b => {
+    const r = b.dataset.rt;
+    if (r === 'flow' || r === 'lines') b.setAttribute('aria-pressed', String(s.layout === r));
+    if (r === 'fs-') b.disabled = s.fs <= 14;
+    if (r === 'fs+') b.disabled = s.fs >= 28;
+  });
+}
+function readTool(r) {
+  const s = settings();
+  if (r === 'fs-' || r === 'fs+') {
+    const fs = Math.max(14, Math.min(28, s.fs + (r === 'fs+' ? 2 : -2)));
+    if (fs === s.fs) return;
+    updateSettings({ fs }); renderReadTools(); toast(`글자 크기 ${fs}`);
+  } else if (r !== s.layout) {
+    updateSettings({ layout: r }); renderRead(true); toast(r === 'flow' ? '붙여보기' : '들여보기');
+  }
 }
 function toggleRead(i) {
   const k = `${CH[i].b}:${CH[i].c}`;
@@ -617,7 +644,7 @@ function openFont() {
     draw(sh);
     $('.sheet-body', sh).onclick = e => {
       const x = e.target.closest('button'); if (!x) return;
-      if (x.dataset.fs) updateSettings({ fs: Math.max(14, Math.min(28, settings().fs + 2 * +x.dataset.fs)) });
+      if (x.dataset.fs) { updateSettings({ fs: Math.max(14, Math.min(28, settings().fs + 2 * +x.dataset.fs)) }); renderReadTools(); }
       if (x.dataset.theme) updateSettings({ theme: x.dataset.theme });
       draw(sh);
     };
@@ -815,6 +842,7 @@ function bind() {
   $('#btn-toc').onclick = () => openToc();
   $('#btn-title').onclick = () => openToc(cur.b);
   $('#btn-font').onclick = openFont;
+  $('#read-tools').onclick = e => { const b = e.target.closest('[data-rt]'); if (b) readTool(b.dataset.rt); };
   $('#btn-prev').onclick = () => moveCh(-1);
   $('#btn-next').onclick = () => moveCh(1);
   $('#btn-mark-read').onclick = () => {
