@@ -238,3 +238,17 @@ svg.ring{width:92px;height:92px}
 .read-tools .rt-group button{min-width:40px;height:38px}
 .rt-lab{font-size:12px;margin-left:3px;font-weight:700}
 .read-tools svg{width:19px;height:19px}
+
+/* 장 노트: 왼쪽 성경 · 오른쪽 노트 */
+.read-split{flex:1;display:flex;min-height:0;position:relative}
+.read-split > .scroll{flex:1;min-width:0}
+.note-btn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.note-panel{width:42%;max-width:460px;min-width:280px;border-left:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.note-head{display:flex;align-items:center;justify-content:space-between;padding:8px 6px 6px 16px;border-bottom:1px solid var(--line)}
+.note-head b{font-family:'Noto Serif KR',serif;font-size:15px}
+#note-text{flex:1;border:0;outline:none;resize:none;background:transparent;color:var(--ink);font:inherit;font-size:15px;line-height:1.8;padding:14px 16px;min-height:0}
+.note-foot{padding:8px 16px calc(env(safe-area-inset-bottom) + 10px);border-top:1px solid var(--line)}
+body.note-open #app{max-width:1280px}
+@media (max-width:699px){
+  .note-panel{position:absolute;top:0;right:0;bottom:0;width:86%;min-width:0;max-width:none;z-index:4;box-shadow:-12px 0 30px rgba(0,0,0,.18)}
+}

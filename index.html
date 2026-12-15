@@ -16,7 +16,7 @@
   <div id="loading" class="loading">
     <div class="loading-title">말씀 서재</div>
     <div class="loading-sub">개역한글 성경을 불러오는 중…</div>
-    <div class="loading-sub" style="font-size:11px">v1.3.0 #009</div>
+    <div class="loading-sub" style="font-size:11px">v1.4.0 #009</div>
   </div>
 
   <!-- 내 키 입력 -->
@@ -45,8 +45,13 @@
       <button class="title-btn serif" id="btn-title" type="button"><span id="read-title"></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
-      <button class="icon-btn serif fs-btn" id="btn-font" type="button" aria-label="글자 크기">가</button>
+      <div class="row-between" style="gap:0">
+        <button class="icon-btn serif fs-btn" id="btn-font" type="button" aria-label="글자 크기·테마">가</button>
+        <button class="icon-btn note-btn" id="btn-note" type="button" aria-label="장 노트 펼치기/접기" aria-pressed="false" title="장 노트">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg></button>
+      </div>
     </header>
+    <div class="read-split">
     <div class="scroll" id="read-scroll">
       <div class="read-meta"><span class="tag">개역한글</span><span class="muted small grow" id="read-meta"></span></div>
       <div class="read-tools" id="read-tools" role="toolbar" aria-label="보기 설정">
@@ -71,6 +76,16 @@
           <button class="btn ghost" id="btn-next" type="button">다음 장 ›</button>
         </div>
       </div>
+    </div>
+    <aside class="note-panel" id="note-panel" aria-label="장 노트" hidden>
+      <div class="note-head">
+        <b id="note-title">장 노트</b>
+        <button class="icon-btn" id="note-close" type="button" aria-label="노트 접기" title="노트 접기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+      </div>
+      <textarea id="note-text" placeholder="이 장을 읽으며 든 생각, 묵상, 기도 제목, 설교 노트를 적어 보세요." aria-label="장 노트 내용"></textarea>
+      <div class="note-foot muted small" id="note-status">입력하면 자동으로 저장돼요</div>
+    </aside>
     </div>
     <div class="action-bar" id="action-bar" hidden>
       <div class="ab-ref" id="ab-ref"></div>

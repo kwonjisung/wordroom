@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.3.0';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.4.0';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -69,7 +69,7 @@ function buildFlat() {
 /* ---------- 저장소 (로컬 + 동기화) ---------- */
 const LS_KEY = 'malsseum-seojae-v1';
 const LS_LOCAL = 'malsseum-seojae-local-v1';   // 동기화하지 않는 이 기기 설정(최근 검색 등)
-const emptyDoc = () => ({ hl: {}, memo: {}, bm: {}, read: {}, plan: null, settings: null, last: null });
+const emptyDoc = () => ({ hl: {}, memo: {}, bm: {}, read: {}, cnote: {}, plan: null, settings: null, last: null });
 let DOC = emptyDoc();
 let LOCAL = { syncCode: '', docOwner: '', lastSync: 0, syncState: 'local', recent: [] };
 
@@ -91,7 +91,7 @@ const liveEntries = map => Object.entries(DOC[map]).filter(([, e]) => e && e.v !
 
 function mergeDocs(a, b) {
   const out = emptyDoc();
-  for (const m of ['hl', 'memo', 'bm', 'read']) {
+  for (const m of ['hl', 'memo', 'bm', 'read', 'cnote']) {
     out[m] = Object.assign({}, a[m] || {});
     for (const [k, e] of Object.entries(b[m] || {})) if (!out[m][k] || (e && e.t > out[m][k].t)) out[m][k] = e;
   }
@@ -133,7 +133,11 @@ async function syncNow(manual) {
     if (manual) toast('지금은 온라인에 저장하지 못했어요. 연결되면 다시 저장해요');
   } finally { syncing = false; saveLocal(); }
 }
-function setSyncState(s) { LOCAL.syncState = s; renderSyncPill(); }
+function setSyncState(s) {
+  LOCAL.syncState = s; renderSyncPill();
+  const ns = document.getElementById('note-status');
+  if (ns && /올리는 중|연결 대기/.test(ns.textContent)) ns.textContent = s === 'ok' ? '저장됨 · 내 키에 저장 완료' : s === 'fail' ? '저장됨 · 연결되면 내 키에 올려요' : ns.textContent;
+}
 function syncLabel() {
   if (!LOCAL.syncCode) return '키 없음';
   if (LOCAL.syncState === 'syncing') return '저장 중…';
@@ -234,7 +238,7 @@ function showKeyScreen() {
 function enterApp() { go('home'); syncNow(); }
 
 /* ---------- 설정 ---------- */
-const settings = () => Object.assign({ theme: 'paper', fs: 18, lh: 1.9, layout: 'lines' }, getSingle('settings') || {});
+const settings = () => Object.assign({ theme: 'paper', fs: 18, lh: 1.9, layout: 'lines', noteOpen: false }, getSingle('settings') || {});
 function applySettings() {
   const s = settings();
   document.body.dataset.theme = s.theme;
@@ -248,6 +252,7 @@ function updateSettings(p) { setSingle('settings', Object.assign(settings(), p))
 /* ---------- 화면 전환 ---------- */
 let TAB = 'home';
 function show(screen) {
+  if (noteKey) flushNote();
   $$('.screen').forEach(s => s.hidden = s.id !== 'screen-' + screen);
   $('#tabbar').hidden = screen === 'plan' || screen === 'key';
   if (['home', 'read', 'search', 'records'].includes(screen)) {
@@ -544,6 +549,7 @@ function renderRead(keepScroll) {
   box.classList.toggle('flow', flow); box.classList.toggle('lines', !flow);
   box.innerHTML = flow ? `<p class="flow-p">${h}</p>` : h;
   renderReadTools();
+  renderNote();
   const rd = getV('read', `${b}:${c}`);
   const mr = $('#btn-mark-read');
   mr.textContent = rd ? `✓ 읽음 (${fmtMD(rd)}) · 취소` : '이 장 읽음 표시';
@@ -585,6 +591,37 @@ function readTool(r) {
   } else if (r !== s.layout) {
     updateSettings({ layout: r }); renderRead(true); toast(r === 'flow' ? '붙여보기' : '들여보기');
   }
+}
+/* ---------- 장 노트 (오른쪽 패널, 입력하면 자동 저장) ---------- */
+let noteKey = '', noteTimer = null;
+function flushNote() {
+  clearTimeout(noteTimer); noteTimer = null;
+  const ta = $('#note-text'); if (!ta || !noteKey) return;
+  const v = ta.value; const old = getV('cnote', noteKey) || '';
+  if (v === old) return;
+  setV('cnote', noteKey, v.trim() ? v : null); persist();
+  $('#note-status').textContent = LOCAL.syncCode ? '저장됨 · 내 키로 올리는 중' : '저장됨';
+}
+function renderNote() {
+  const open = settings().noteOpen;
+  document.body.classList.toggle('note-open', open);
+  $('#note-panel').hidden = !open;
+  $('#btn-note').setAttribute('aria-pressed', String(open));
+  const k = `${cur.b}:${cur.c}`;
+  if (noteKey && noteKey !== k) flushNote();
+  const ta = $('#note-text');
+  if (noteKey !== k || document.activeElement !== ta) {
+    noteKey = k; ta.value = getV('cnote', k) || '';
+    const e = DOC.cnote[k];
+    $('#note-status').textContent = e && e.v ? `마지막 저장 ${relTime(e.t)}` : '입력하면 자동으로 저장돼요';
+  }
+  $('#note-title').textContent = `${bookName(cur.b)} ${cur.c}장 노트`;
+}
+function toggleNote(force) {
+  flushNote();
+  const open = force != null ? force : !settings().noteOpen;
+  updateSettings({ noteOpen: open }); renderNote();
+  if (open && innerWidth >= 700) setTimeout(() => $('#note-text').focus({ preventScroll: true }), 50);
 }
 function toggleRead(i) {
   const k = `${CH[i].b}:${CH[i].c}`;
@@ -742,7 +779,7 @@ function openBookFilter() {
 /* ---------- 기록 ---------- */
 let recTab = 'hl';
 function renderRecords() {
-  const tabs = [['hl', `형광펜 ${liveEntries('hl').length}`], ['memo', `메모 ${liveEntries('memo').length}`], ['bm', `북마크 ${liveEntries('bm').length}`], ['read', '읽은 장'], ['set', '저장·설정']];
+  const tabs = [['hl', `형광펜 ${liveEntries('hl').length}`], ['memo', `메모 ${liveEntries('memo').length}`], ['bm', `북마크 ${liveEntries('bm').length}`], ['cnote', `장 노트 ${liveEntries('cnote').length}`], ['read', '읽은 장'], ['set', '저장·설정']];
   $('#records-seg').innerHTML = tabs.map(([id, l]) => `<button type="button" data-seg="${id}" class="${recTab === id ? 'on' : ''}">${l}</button>`).join('');
   const body = $('#records-body'); let h = '';
   const verseOf = k => { const [b, c, v] = k.split(':').map(Number); return { b, c, v, t: BOOKS[b].c[c - 1][v - 1] }; };
@@ -752,6 +789,12 @@ function renderRecords() {
     h += items.map(([k, e]) => { const x = verseOf(k);
       return `<button class="rec" type="button" data-jump="${k}"><div class="r1"><span>${recTab === 'hl' ? `<i class="swatch-dot" style="background:var(--hl-${e.v})"></i>` : ''}${esc(refLabel(x.b, x.c, x.v))}</span><span>${relTime(e.t)}</span></div>
         <div class="r2">${esc(stripSup(x.t))}</div>${recTab === 'memo' ? `<div class="r3">${esc(e.v)}</div>` : ''}</button>`; }).join('');
+  } else if (recTab === 'cnote') {
+    const items = liveEntries('cnote').sort((a, b) => b[1].t - a[1].t);
+    if (!items.length) h = '<div class="empty">성경 읽기 화면의 노트 버튼을 눌러 장마다 기록을 남겨 보세요.</div>';
+    h += items.map(([k, e]) => { const [b, c] = k.split(':').map(Number);
+      return `<button class="rec" type="button" data-jump="${b}:${c}:0" data-open-note="1"><div class="r1"><span>${esc(bookName(b))} ${c}장</span><span>${relTime(e.t)}</span></div>
+        <div class="r3" style="color:var(--ink);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${esc(e.v)}</div></button>`; }).join('');
   } else if (recTab === 'read') {
     const read = new Set(liveEntries('read').map(([k]) => k));
     h += `<div class="notice" style="margin-bottom:12px">지금까지 <b>${read.size.toLocaleString()}장</b> / ${TOTAL_CH().toLocaleString()}장 읽었어요 (${(read.size / TOTAL_CH() * 100).toFixed(1)}%)</div>`;
@@ -783,7 +826,7 @@ function renderRecords() {
   $('#records-seg').onclick = e => { const x = e.target.closest('[data-seg]'); if (!x) return; recTab = x.dataset.seg; renderRecords(); body.scrollTop = 0; };
   body.onclick = async e => {
     const x = e.target.closest('button'); if (!x) return;
-    if (x.dataset.jump) { const [b, c, v] = x.dataset.jump.split(':').map(Number); openRead(b, c, v); return; }
+    if (x.dataset.jump) { const [b, c, v] = x.dataset.jump.split(':').map(Number); if (x.dataset.openNote) updateSettings({ noteOpen: true }); openRead(b, c, v); return; }
     if (x.dataset.bookOpen) { go('read'); openToc(+x.dataset.bookOpen); return; }
     if (x.dataset.theme) { updateSettings({ theme: x.dataset.theme }); renderRecords(); return; }
     const s = x.dataset.s; if (!s) return;
@@ -850,6 +893,15 @@ function bind() {
   $('#btn-toc').onclick = () => openToc();
   $('#btn-title').onclick = () => openToc(cur.b);
   $('#btn-font').onclick = openFont;
+  $('#btn-note').onclick = () => toggleNote();
+  $('#note-close').onclick = () => toggleNote(false);
+  $('#note-text').addEventListener('input', () => {
+    $('#note-status').textContent = '입력 중…';
+    clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600);
+  });
+  $('#note-text').addEventListener('blur', flushNote);
+  window.addEventListener('pagehide', flushNote);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNote(); });
   $('#read-tools').onclick = e => { const b = e.target.closest('[data-rt]'); if (b) readTool(b.dataset.rt); };
   $('#btn-prev').onclick = () => moveCh(-1);
   $('#btn-next').onclick = () => moveCh(1);
