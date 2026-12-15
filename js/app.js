@@ -6,8 +6,8 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.0.0';
-const DEV_NO = '011';
+const APP_VERSION = '1.2.0';   // 업데이트할 때마다 올림
+const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
 /* ---------- 기본 유틸 ---------- */
@@ -830,7 +830,7 @@ async function openVersionHistory() {
   try { list = (await (await fetch('data/versions.json', { cache: 'no-store' })).json()).history || []; }
   catch (e) { toast('버전 기록을 불러오지 못했어요'); return; }
   openSheet('버전 히스토리', list.map(v => `<div class="ver-item">
-    <div class="row-between"><b>${v.no ? '#' + esc(v.no) : '시작'} · ${esc(v.title)}</b><span class="muted small">v${esc(v.version)} · ${esc(fmtYMD(v.date))}</span></div>
+    <div class="row-between"><b>v${esc(v.version)} · ${esc(v.title)}</b><span class="muted small">${esc(fmtYMD(v.date))}</span></div>
     <ul>${(v.changes || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join('') || '<div class="empty">기록이 없어요</div>');
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-ver]')) tapVersion(); });
