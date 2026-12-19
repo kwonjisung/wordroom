@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.4.0';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.4.1';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -352,6 +352,21 @@ function planStatus(p) {
   sch.forEach(d => { if (d.date < t) d.chs.forEach(i => { due++; if (isReadForPlan(i, p)) dueRead++; }); });
   return { sch, todayDay, next, behind: due - dueRead, done, total: p.total };
 }
+/* 밀린 장: 오늘 이전 날짜에 배정됐는데 아직 안 읽은 장 (날짜별) */
+function missedDays(p) {
+  const t = todayStr();
+  return schedule(p).filter(d => d.date < t).map(d => ({ date: d.date, chs: d.chs.filter(i => !isReadForPlan(i, p)) })).filter(d => d.chs.length);
+}
+/* 통독 순서대로 다음에 읽을 장: 밀린 장 먼저, 그다음 오늘 분량 */
+function planNextList(p) {
+  if (!p) return [];
+  const st = planStatus(p);
+  const out = missedDays(p).flatMap(d => d.chs);
+  const today = st.todayDay || (todayStr() < p.start ? st.sch[0] : null);
+  if (today) today.chs.forEach(i => { if (!isReadForPlan(i, p) && !out.includes(i)) out.push(i); });
+  return out;
+}
+let showAllMissed = false;
 function countPlanRead(p) {
   let n = 0; for (const i of p.all) if (isReadForPlan(i, p)) n++; return n;
 }
@@ -405,12 +420,19 @@ function renderHome() {
     h += `<button class="hero" type="button" data-act="today">${ringSvg(pct)}
       <div style="min-width:0"><div class="h-sub">${esc(planName(p))} · ${st.done}/${st.total}장${dayNo > 0 ? ` · ${dayNo}일째` : ''}</div>
       <div class="h-main">${esc(main)}</div><div class="h-sub">${esc(sub)}${streak() ? ` · 연속 ${streak()}일` : ''}</div></div></button>`;
-    if (st.behind > 0) h += `<div class="notice row-between"><span>계획보다 <b>${st.behind}장</b> 밀려 있어요</span><button class="link" type="button" data-act="rebalance">남은 분량 다시 나누기</button></div>`;
+    if (st.behind > 0) {
+      const md = missedDays(p);
+      h += `<div class="notice stack" style="gap:10px"><span>계획보다 <b>${st.behind}장</b> 밀려 있어요</span>
+        <div class="chapter-nav"><button class="btn primary" type="button" data-act="missed">밀린 장 이어 읽기</button><button class="btn ghost" type="button" data-act="rebalance" style="background:var(--surface)">분량 다시 나누기</button></div></div>`;
+      const LIMIT = 3; const list = showAllMissed ? md : md.slice(-LIMIT);
+      h += `<div class="card"><div class="row-between"><b style="font-size:14px">밀린 장 <span style="color:var(--accent)">${st.behind}</span></b><span class="muted small">눌러서 읽기 · 동그라미로 읽음 표시</span></div>
+        ${md.length > LIMIT && !showAllMissed ? `<button class="link" type="button" data-act="missed-all">이전 ${md.length - LIMIT}일 더 보기</button>` : ''}
+        ${list.map(d => `<div class="muted small" style="margin-top:10px;font-weight:700">${fmtMD(d.date)}</div>` + d.chs.map(i => portionRow(i, p)).join('')).join('')}</div>`;
+    }
     const portion = day || (tday < p.start ? st.sch[0] : null);
     if (portion && portion.chs.length) {
       h += `<div class="card"><div class="row-between"><b style="font-size:14px">${day ? '오늘 읽을 장' : '첫날 읽을 장'}</b><span class="muted small">${fmtMD(portion.date)}</span></div>
-        ${portion.chs.map(i => `<div class="portion ${isReadForPlan(i, p) ? 'read' : ''}"><button class="chk" type="button" data-toggle="${i}" aria-label="${esc(chLabel(i))} 읽음 표시">${ICON_CHECK}</button>
-        <button class="p-open" type="button" data-open-ch="${i}">${esc(chLabel(i))}</button><span class="muted small">${CH[i].w}절</span></div>`).join('')}</div>`;
+        ${portion.chs.map(i => portionRow(i, p)).join('')}</div>`;
     }
     h += weekStrip(p, st);
     h += `<div class="row-between"><span class="muted small">목표 완독 ${fmtYMD(p.end)} · ${p.wd.map((x, i) => x ? WD[i] : '').join('')}</span><button class="link" type="button" data-act="plan">계획 변경</button></div>`;
@@ -438,6 +460,8 @@ function renderHome() {
     const act = a.dataset.act;
     if (act === 'plan') openPlanScreen();
     if (act === 'rebalance') rebalancePlan();
+    if (act === 'missed-all') { showAllMissed = true; renderHome(); }
+    if (act === 'missed') { const n = planNextList(planObj()); if (n.length) openRead(CH[n[0]].b, CH[n[0]].c); }
     if (act === 'continue') { const l = getSingle('last'); openRead(l.b, l.c); }
     if (act === 'today') {
       const p = planObj(); const st = planStatus(p);
@@ -447,6 +471,8 @@ function renderHome() {
     }
   };
 }
+const portionRow = (i, p) => `<div class="portion ${isReadForPlan(i, p) ? 'read' : ''}"><button class="chk" type="button" data-toggle="${i}" aria-label="${esc(chLabel(i))} 읽음 표시">${ICON_CHECK}</button>
+  <button class="p-open" type="button" data-open-ch="${i}">${esc(chLabel(i))}</button><span class="muted small">${CH[i].w}절</span></div>`;
 const planName = p => {
   const days = Math.round((parseYmd(p.end) - parseYmd(p.start)) / 864e5) + 1;
   const o = { seq: '성경 순서', mix: '구약+신약', chron: '역사 순서' }[p.order];
@@ -910,8 +936,19 @@ function bind() {
     setV('read', k, was ? null : todayStr()); persist(); renderRead(true);
     if (!was) {
       const i = CH_IDX[k];
-      toast(i < CH.length - 1 ? '읽음 표시했어요 · 다음 장으로 넘어가요' : '읽음 표시했어요');
-      if (i < CH.length - 1) setTimeout(() => moveCh(1), 700);
+      const p = planObj();
+      const next = p ? planNextList(p) : [];
+      const wasPlanned = p && (missedDays(p).length || next.length) && (p.all || []).includes(i) && schedule(p).some(d => d.date <= todayStr() && d.chs.includes(i));
+      if (wasPlanned && next.length) {
+        const n = next[0];
+        toast(`읽음 표시했어요 · 다음 통독: ${chLabel(n)}`);
+        setTimeout(() => { sel.clear(); closeActionBar(); openRead(CH[n].b, CH[n].c); }, 700);
+      } else if (wasPlanned) {
+        toast('오늘 통독 분량을 모두 읽었어요');
+      } else {
+        toast(i < CH.length - 1 ? '읽음 표시했어요 · 다음 장으로 넘어가요' : '읽음 표시했어요');
+        if (i < CH.length - 1) setTimeout(() => moveCh(1), 700);
+      }
     }
   };
   $('#sheet-backdrop').onclick = closeSheet;
