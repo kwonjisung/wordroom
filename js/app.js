@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.5.2';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.5.3';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 

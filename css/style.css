@@ -277,3 +277,5 @@ body.note-open #app{max-width:1280px}
 .title-book{padding-right:2px!important}
 .title-ch{padding-left:4px!important;color:var(--accent)}
 .title-book span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 문단 사이: 선 없이 한 줄 띄우기 */
+.verses.paras .para,.verses.paras .para.sec,.verses.lines.paras .para,.verses.lines.paras .para.sec{border-top:0;padding-top:0;margin:0 0 1em}
