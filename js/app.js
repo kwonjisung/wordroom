@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.5.1';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.5.2';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -560,7 +560,8 @@ const stripSup = t => t.replace(/^\{[^}]*\}\s*/, '');
 function openRead(b, c, v) { cur = { b, c }; flashV = v || 0; setSingle('last', { b, c }); persist(); go('read'); }
 function renderRead(keepScroll) {
   const { b, c } = cur; const bk = BOOKS[b];
-  $('#read-title').textContent = `${bk.n} ${c}장`;
+  $('#read-book').textContent = bk.n;
+  $('#read-title').textContent = `${c}장`;
   $('#read-meta').textContent = `${b < OT_COUNT ? '구약' : '신약'} · ${bk.c[c - 1].length}절`;
   const vs = bk.c[c - 1];
   const flow = settings().layout === 'flow';
@@ -932,6 +933,7 @@ function bind() {
   $('#plan-back').onclick = () => go('home');
   $('#btn-toc').onclick = () => openToc();
   $('#btn-title').onclick = () => openToc(cur.b);
+  $('#btn-book').onclick = () => openToc();
   $('#btn-font').onclick = openFont;
   $('#btn-note').onclick = () => toggleNote();
   $('#note-close').onclick = () => toggleNote(false);
