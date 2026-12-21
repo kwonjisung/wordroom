@@ -260,3 +260,13 @@ body.note-open #app{max-width:1280px}
 .verses.paras .v{text-indent:0}
 .read-tools .rt-group button{min-width:36px}
 .rt-lab{margin-left:2px}
+
+/* 문단 토글: 붙여/들여와 함께 */
+.rt-check .tick{opacity:0}
+.rt-check[aria-pressed="true"] .tick{opacity:1}
+.verses.lines.paras .para{margin:0 0 1.1em}
+.verses.lines.paras .para.sec{margin-top:1.6em;padding-top:1em;border-top:1px solid var(--line)}
+.verses.lines.paras .para:first-child{margin-top:0;padding-top:0;border-top:0}
+.verses.lines.paras .para .v{margin-bottom:4px}
+.verses.lines.paras .para{text-indent:0}
+.verses.lines.paras .para .v{text-indent:-1.5em;padding-left:calc(1.5em + 4px)}

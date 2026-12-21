@@ -16,7 +16,7 @@
   <div id="loading" class="loading">
     <div class="loading-title">말씀 서재</div>
     <div class="loading-sub">개역한글 성경을 불러오는 중…</div>
-    <div class="loading-sub" style="font-size:11px">v1.5.0 #009</div>
+    <div class="loading-sub" style="font-size:11px">v1.5.1 #009</div>
   </div>
 
   <!-- 내 키 입력 -->
@@ -63,10 +63,12 @@
           <button type="button" data-rt="lh-" aria-label="줄 간격 좁게" title="줄 간격 좁게"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h10M10 12h10M10 16h10M5 4v5M3 7l2 2 2-2M5 20v-5M3 17l2-2 2 2"/></svg></button>
           <button type="button" data-rt="lh+" aria-label="줄 간격 넓게" title="줄 간격 넓게"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5h10M10 12h10M10 19h10M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2"/></svg></button>
         </div>
+        <div class="rt-group" role="group" aria-label="문단 나누기">
+          <button type="button" data-rt="para" class="rt-check" aria-label="문단 나누기 켜기/끄기" title="문단 나누기"><svg viewBox="0 0 24 24" aria-hidden="true" class="box"><rect x="4" y="4" width="16" height="16" rx="4"/><path class="tick" d="m8 12 3 3 5-6"/></svg><span class="rt-lab">문단</span></button>
+        </div>
         <div class="rt-group" role="group" aria-label="보기 방식">
           <button type="button" data-rt="flow" aria-label="붙여보기: 절 번호를 문장 사이에 넣고 한 문단처럼 이어서" title="붙여보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h10"/></svg><span class="rt-lab">붙여</span></button>
           <button type="button" data-rt="lines" aria-label="들여보기: 절마다 줄 바꿈" title="들여보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h1M9 6h11M4 12h1M9 12h11M4 18h1M9 18h11"/></svg><span class="rt-lab">들여</span></button>
-          <button type="button" data-rt="para" aria-label="문단 보기: 문맥에 따라 문단을 나누고 문단 안은 이어서" title="문단 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 9h11M4 15h16M4 19h9"/></svg><span class="rt-lab">문단</span></button>
         </div>
       </div>
       <article class="verses serif" id="verses"></article>

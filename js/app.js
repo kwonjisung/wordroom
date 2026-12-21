@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.5.0';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.5.1';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -64,7 +64,7 @@ async function loadBible() {
 /* 문단 구분 데이터 (data/paragraphs.json): books[b][c-1] = [문단 시작 절들, 단락(소제목) 시작 절들] */
 let PARAS = null;
 async function loadParas() {
-  try { const r = await fetch('data/paragraphs.json'); if (r.ok) { PARAS = (await r.json()).books; if (!$('#screen-read').hidden && settings().layout === 'para') renderRead(true); } } catch (e) {}
+  try { const r = await fetch('data/paragraphs.json'); if (r.ok) { PARAS = (await r.json()).books; if (!$('#screen-read').hidden && settings().para) renderRead(true); } } catch (e) {}
 }
 function buildFlat() {
   if (FLAT) return;
@@ -244,7 +244,7 @@ function showKeyScreen() {
 function enterApp() { go('home'); syncNow(); }
 
 /* ---------- 설정 ---------- */
-const settings = () => Object.assign({ theme: 'paper', fs: 18, lh: 1.9, layout: 'lines', noteOpen: false }, getSingle('settings') || {});
+const settings = () => (() => { const s = Object.assign({ theme: 'paper', fs: 18, lh: 1.9, layout: 'lines', para: false, noteOpen: false }, getSingle('settings') || {}); if (s.layout === 'para') { s.layout = 'flow'; s.para = true; } return s; })();
 function applySettings() {
   const s = settings();
   document.body.dataset.theme = s.theme;
@@ -563,13 +563,14 @@ function renderRead(keepScroll) {
   $('#read-title').textContent = `${bk.n} ${c}장`;
   $('#read-meta').textContent = `${b < OT_COUNT ? '구약' : '신약'} · ${bk.c[c - 1].length}절`;
   const vs = bk.c[c - 1];
-  const mode = settings().layout === 'para' && PARAS ? 'para' : settings().layout === 'para' ? 'flow' : settings().layout;
-  const flow = mode !== 'lines';
-  const pinfo = mode === 'para' ? PARAS[b][c - 1] : null;
+  const flow = settings().layout === 'flow';
+  const paraOn = settings().para && !!PARAS;
+  const pinfo = paraOn ? PARAS[b][c - 1] : null;
   const pStart = new Set(pinfo ? pinfo[0] : []), sStart = new Set(pinfo ? pinfo[1] : []);
+  const pTag = flow ? 'p' : 'div';
   let h = '';
   vs.forEach((t, i) => {
-    if (mode === 'para' && pStart.has(i + 1)) h += `${i ? '</p>' : ''}<p class="para${sStart.has(i + 1) ? ' sec' : ''}">`;
+    if (paraOn && pStart.has(i + 1)) h += `${i ? `</${pTag}>` : ''}<${pTag} class="para${sStart.has(i + 1) ? ' sec' : ''}">`;
     const v = i + 1, k = `${b}:${c}:${v}`;
     const hl = getV('hl', k), memo = getV('memo', k), bm = getV('bm', k);
     const m = t.match(/^(\{[^}]*\})\s*(.*)$/);
@@ -582,8 +583,8 @@ function renderRead(keepScroll) {
     else if (flow) h += ' ';
   });
   const box = $('#verses');
-  box.classList.toggle('flow', flow); box.classList.toggle('lines', !flow); box.classList.toggle('paras', mode === 'para');
-  box.innerHTML = mode === 'para' ? h + '</p>' : flow ? `<p class="flow-p">${h}</p>` : h;
+  box.classList.toggle('flow', flow); box.classList.toggle('lines', !flow); box.classList.toggle('paras', paraOn);
+  box.innerHTML = paraOn ? h + `</${pTag}>` : flow ? `<p class="flow-p">${h}</p>` : h;
   renderReadTools();
   renderNote();
   const rd = getV('read', `${b}:${c}`);
@@ -607,7 +608,8 @@ function renderReadTools() {
   const s = settings();
   $$('#read-tools [data-rt]').forEach(b => {
     const r = b.dataset.rt;
-    if (r === 'flow' || r === 'lines' || r === 'para') b.setAttribute('aria-pressed', String(s.layout === r));
+    if (r === 'flow' || r === 'lines') b.setAttribute('aria-pressed', String(s.layout === r));
+    if (r === 'para') b.setAttribute('aria-pressed', String(!!s.para));
     if (r === 'fs-') b.disabled = s.fs <= 14;
     if (r === 'fs+') b.disabled = s.fs >= 28;
     if (r === 'lh-') b.disabled = s.lh <= LH_MIN;
@@ -624,8 +626,10 @@ function readTool(r) {
     const lh = Math.round(Math.max(LH_MIN, Math.min(LH_MAX, s.lh + (r === 'lh+' ? 0.2 : -0.2))) * 10) / 10;
     if (lh === s.lh) return;
     updateSettings({ lh }); renderReadTools(); toast(`줄 간격 ${lh.toFixed(1)}`);
+  } else if (r === 'para') {
+    updateSettings({ para: !s.para }); renderRead(true); toast(!s.para ? '문단 나누기 켬' : '문단 나누기 끔');
   } else if (r !== s.layout) {
-    updateSettings({ layout: r }); renderRead(true); toast({ flow: '붙여보기', lines: '들여보기', para: '문단 보기' }[r]);
+    updateSettings({ layout: r }); renderRead(true); toast(r === 'flow' ? '붙여보기' : '들여보기');
   }
 }
 /* ---------- 장 노트 (오른쪽 패널, 입력하면 자동 저장) ---------- */
