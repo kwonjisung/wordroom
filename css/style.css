@@ -252,3 +252,11 @@ body.note-open #app{max-width:1280px}
 @media (max-width:699px){
   .note-panel{position:absolute;top:0;right:0;bottom:0;width:86%;min-width:0;max-width:none;z-index:4;box-shadow:-12px 0 30px rgba(0,0,0,.18)}
 }
+
+/* 문단 보기 */
+.verses.paras .para{margin:0 0 .9em;text-indent:1em}
+.verses.paras .para.sec{margin-top:1.6em;padding-top:1em;border-top:1px solid var(--line)}
+.verses.paras .para:first-child{margin-top:0;padding-top:0;border-top:0}
+.verses.paras .v{text-indent:0}
+.read-tools .rt-group button{min-width:36px}
+.rt-lab{margin-left:2px}
