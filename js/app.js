@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.5.3';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.6.0';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -75,7 +75,7 @@ function buildFlat() {
 /* ---------- 저장소 (로컬 + 동기화) ---------- */
 const LS_KEY = 'malsseum-seojae-v1';
 const LS_LOCAL = 'malsseum-seojae-local-v1';   // 동기화하지 않는 이 기기 설정(최근 검색 등)
-const emptyDoc = () => ({ hl: {}, memo: {}, bm: {}, read: {}, cnote: {}, plan: null, settings: null, last: null });
+const emptyDoc = () => ({ hl: {}, memo: {}, bm: {}, read: {}, cnote: {}, plans: {}, pdone: {}, plan: null, settings: null, last: null });
 let DOC = emptyDoc();
 let LOCAL = { syncCode: '', docOwner: '', lastSync: 0, syncState: 'local', recent: [] };
 
@@ -97,7 +97,7 @@ const liveEntries = map => Object.entries(DOC[map]).filter(([, e]) => e && e.v !
 
 function mergeDocs(a, b) {
   const out = emptyDoc();
-  for (const m of ['hl', 'memo', 'bm', 'read', 'cnote']) {
+  for (const m of ['hl', 'memo', 'bm', 'read', 'cnote', 'plans', 'pdone']) {
     out[m] = Object.assign({}, a[m] || {});
     for (const [k, e] of Object.entries(b[m] || {})) if (!out[m][k] || (e && e.t > out[m][k].t)) out[m][k] = e;
   }
@@ -129,7 +129,7 @@ async function syncNow(manual) {
     const w = await fetch(url, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ doc: merged }) });
     if (!w.ok) throw new Error('put ' + w.status);
     const changed = JSON.stringify(merged) !== JSON.stringify(DOC);
-    DOC = merged;
+    DOC = merged; migratePlans();
     localStorage.setItem(LS_KEY, JSON.stringify(DOC));
     LOCAL.lastSync = now(); setSyncState('ok');
     if (changed) { applySettings(); refreshCurrent(); }
@@ -187,6 +187,7 @@ function useKey(k, remote) {
   k = normKey(k);
   if (LOCAL.docOwner && LOCAL.docOwner !== k) DOC = emptyDoc();       // 다른 키의 기록은 섞지 않음
   if (remote) DOC = mergeDocs(DOC, remote);                             // 처음 쓰는 기기의 기록은 키로 합침
+  migratePlans();
   LOCAL.syncCode = k; LOCAL.docOwner = k; LOCAL.syncState = 'local';
   localStorage.setItem(LS_KEY, JSON.stringify(DOC)); saveLocal();
   applySettings();
@@ -295,50 +296,89 @@ function openSheet(title, html, mount) {
 }
 function closeSheet() { $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; $('#sheet').innerHTML = ''; }
 
-/* ---------- 통독 계획 ---------- */
-const planObj = () => getSingle('plan');
-function planQueue(order) {
+/* ---------- 통독 계획 (여러 개) ----------
+ * DOC.plans: { id: {v: plan, t} }   DOC.pdone: { "planId:qi": {v: 'YYYY-MM-DD', t} }
+ * plan = { id, name, scope:'all'|'books', books:[b], order:'seq'|'mix'|'chron', items:[장 번호...],
+ *          start, end, wd:[월..일], repeat:{n, unit:'month'|'week'}, rebase:{date, qis}|null, created, t }
+ * qi(계획 안 항목 번호) = 회차 × items.length + k  — 같은 장을 여러 번(반복) 읽어도 따로 기록
+ */
+const BOOK_SETS = [
+  ['신약 전체', 39, 65], ['구약 전체', 0, 38], ['모세오경', 0, 4], ['역사서', 5, 16], ['시가서', 17, 21],
+  ['대선지서', 22, 26], ['소선지서', 27, 38], ['복음서', 39, 42], ['바울서신', 44, 56], ['공동서신', 57, 64],
+  ['시편', 18, 18], ['잠언', 19, 19], ['요한계시록', 65, 65]];
+const plansAll = () => liveEntries('plans').map(([, e]) => e.v).sort((a, b) => a.created - b.created);
+const planById = id => getV('plans', id);
+function savePlan(p) { p.t = now(); setV('plans', p.id, p); persist(); }
+const addMonths = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth() + n, 1); const last = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate(); x.setDate(Math.min(d.getDate(), last)); return x; };
+function planItems(scope, books, order) {
+  if (scope === 'books') {
+    const out = []; [...books].sort((a, b) => a - b).forEach(b => BOOKS[b].c.forEach((_, ci) => out.push(CH_IDX[`${b}:${ci + 1}`]))); return out;
+  }
   if (order === 'chron') {
-    const out = [];
-    CHRON.forEach(a => { const b = BOOKS.findIndex(x => x.a === a); BOOKS[b].c.forEach((_, ci) => out.push(CH_IDX[`${b}:${ci + 1}`])); });
-    return out;
+    const out = []; CHRON.forEach(a => { const b = BOOKS.findIndex(x => x.a === a); BOOKS[b].c.forEach((_, ci) => out.push(CH_IDX[`${b}:${ci + 1}`])); }); return out;
   }
   return CH.map((_, i) => i);
 }
+function roundWindows(p) {
+  const n = p.repeat && p.repeat.n > 1 ? p.repeat.n : 1;
+  if (n === 1) return [{ start: p.start, end: p.end }];
+  const s0 = parseYmd(p.start); const out = [];
+  for (let r = 0; r < n; r++) {
+    const s = p.repeat.unit === 'week' ? addDays(s0, 7 * r) : addMonths(s0, r);
+    const e = p.repeat.unit === 'week' ? addDays(s0, 7 * r + 6) : addDays(addMonths(s0, r + 1), -1);
+    out.push({ start: ymd(s), end: ymd(e) });
+  }
+  return out;
+}
+const planRounds = p => (p.repeat && p.repeat.n > 1 ? p.repeat.n : 1);
+const planTotal = p => p.items.length * planRounds(p);
+const qiCh = (p, qi) => p.items[qi % p.items.length];
 function readingDates(startS, endS, wd) {
   const out = []; let d = parseYmd(startS); const end = parseYmd(endS);
   while (d <= end) { if (wd[wdIdx(d)]) out.push(ymd(d)); d = addDays(d, 1); }
   return out;
 }
-/* 절 수 기준으로 균등하게 나누되 장 단위로 끊음 */
-function distribute(queue, n) {
+/* 절 수 기준으로 고르게 나누되 장 단위로 끊음. qis: 항목 번호 목록 */
+function distribute(qis, n, p) {
   const days = Array.from({ length: n }, () => []);
   if (!n) return days;
-  const W = queue.reduce((s, i) => s + CH[i].w, 0);
+  const w = qi => CH[qiCh(p, qi)].w;
+  const W = qis.reduce((s, q) => s + w(q), 0);
   let cum = 0, k = 0;
   for (let d = 0; d < n; d++) {
     const target = W * (d + 1) / n;
-    while (k < queue.length && (d === n - 1 || cum + CH[queue[k]].w / 2 <= target)) { cum += CH[queue[k]].w; days[d].push(queue[k]); k++; }
+    while (k < qis.length && (d === n - 1 || cum + w(qis[k]) / 2 <= target)) { cum += w(qis[k]); days[d].push(qis[k]); k++; }
   }
   return days;
 }
-let schedCache = { key: '', val: null };
-function schedule(p) {
-  const key = JSON.stringify([p.start, p.end, p.wd, p.order, p.queue.length, p.queue[0], p.t]);
-  if (schedCache.key === key) return schedCache.val;
-  const dates = readingDates(p.start, p.end, p.wd);
-  let per;
-  if (p.order === 'mix') {
-    const ot = p.queue.filter(i => CH[i].b < OT_COUNT), nt = p.queue.filter(i => CH[i].b >= OT_COUNT);
-    const a = distribute(ot, dates.length), b = distribute(nt, dates.length);
-    per = a.map((x, i) => x.concat(b[i]));
-  } else per = distribute(p.queue, dates.length);
-  const val = dates.map((date, i) => ({ date, chs: per[i] }));
-  schedCache = { key, val };
-  return val;
+function distributeFor(p, qis, dates) {
+  if (p.order === 'mix' && p.scope !== 'books') {
+    const ot = qis.filter(q => CH[qiCh(p, q)].b < OT_COUNT), nt = qis.filter(q => CH[qiCh(p, q)].b >= OT_COUNT);
+    const a = distribute(ot, dates.length, p), b = distribute(nt, dates.length, p);
+    return a.map((x, i) => x.concat(b[i]));
+  }
+  return distribute(qis, dates.length, p);
 }
-const readDate = i => getV('read', `${CH[i].b}:${CH[i].c}`);
-const isReadForPlan = (i, p) => { const r = readDate(i); return !!r && r >= p.since; };
+const schedCache = new Map();
+function planSchedule(p) {
+  const key = JSON.stringify([p.id, p.t, p.start, p.end, p.wd, p.order, p.items.length, p.repeat, p.rebase && p.rebase.date, p.rebase && p.rebase.qis.length]);
+  if (schedCache.has(key)) return schedCache.get(key);
+  const L = p.items.length; const rb = p.rebase; const out = [];
+  roundWindows(p).forEach((w, r) => {
+    if (rb && w.end < rb.date) return;
+    let dates, qis;
+    if (rb && w.start <= rb.date && rb.date <= w.end) { dates = readingDates(rb.date, w.end, p.wd); qis = rb.qis; }
+    else { dates = readingDates(w.start, w.end, p.wd); qis = p.items.map((_, k) => r * L + k); }
+    const per = distributeFor(p, qis, dates);
+    dates.forEach((date, i) => { if (per[i].length) out.push({ date, round: r, qis: per[i] }); });
+  });
+  if (schedCache.size > 30) schedCache.clear();
+  schedCache.set(key, out);
+  return out;
+}
+const pkey = (p, qi) => `${p.id}:${qi}`;
+const isDone = (p, qi) => !!getV('pdone', pkey(p, qi));
+function planDoneCount(p) { const pre = p.id + ':'; let n = 0; for (const [k, e] of Object.entries(DOC.pdone)) if (e && e.v && k.startsWith(pre)) n++; return n; }
 function groupLabel(chs) {
   if (!chs.length) return '쉬어가는 날';
   const groups = [];
@@ -348,46 +388,97 @@ function groupLabel(chs) {
   });
   return groups.map(g => `${bookName(g.b)} ${g.from === g.to ? g.from : g.from + '–' + g.to}장`).join(' · ');
 }
+const dayChs = (p, d) => d.qis.map(q => qiCh(p, q));
 const estMinutes = chs => Math.max(1, Math.round(chs.reduce((s, i) => s + CH[i].w, 0) * 0.15));
 function planStatus(p) {
-  const sch = schedule(p); const t = todayStr();
-  const done = p.total ? countPlanRead(p) : 0;
-  let todayDay = sch.find(d => d.date === t) || null;
+  const sch = planSchedule(p); const t = todayStr();
+  const todayDay = sch.find(d => d.date === t) || null;
   const next = sch.find(d => d.date > t) || null;
-  let due = 0, dueRead = 0;
-  sch.forEach(d => { if (d.date < t) d.chs.forEach(i => { due++; if (isReadForPlan(i, p)) dueRead++; }); });
-  return { sch, todayDay, next, behind: due - dueRead, done, total: p.total };
+  const missed = sch.filter(d => d.date < t).map(d => ({ date: d.date, qis: d.qis.filter(q => !isDone(p, q)) })).filter(d => d.qis.length);
+  const behind = missed.reduce((s, d) => s + d.qis.length, 0);
+  const total = planTotal(p), done = planDoneCount(p);
+  const rounds = roundWindows(p); const curRound = rounds.findIndex(w => w.start <= t && t <= w.end);
+  return { sch, todayDay, next, missed, behind, done, total, rounds, curRound };
 }
-/* 밀린 장: 오늘 이전 날짜에 배정됐는데 아직 안 읽은 장 (날짜별) */
-function missedDays(p) {
-  const t = todayStr();
-  return schedule(p).filter(d => d.date < t).map(d => ({ date: d.date, chs: d.chs.filter(i => !isReadForPlan(i, p)) })).filter(d => d.chs.length);
-}
-/* 통독 순서대로 다음에 읽을 장: 밀린 장 먼저, 그다음 오늘 분량 */
+/* 이 계획에서 다음에 읽을 것: 밀린 것 먼저, 그다음 오늘(시작 전이면 첫날) 분량 */
 function planNextList(p) {
-  if (!p) return [];
-  const st = planStatus(p);
-  const out = missedDays(p).flatMap(d => d.chs);
+  const st = planStatus(p); const out = [];
+  st.missed.forEach(d => d.qis.forEach(q => out.push(q)));
   const today = st.todayDay || (todayStr() < p.start ? st.sch[0] : null);
-  if (today) today.chs.forEach(i => { if (!isReadForPlan(i, p) && !out.includes(i)) out.push(i); });
+  if (today) today.qis.forEach(q => { if (!isDone(p, q) && !out.includes(q)) out.push(q); });
   return out;
 }
-let showAllMissed = false;
-function countPlanRead(p) {
-  let n = 0; for (const i of p.all) if (isReadForPlan(i, p)) n++; return n;
+/* 성경 읽기 화면에서 장을 '읽음'으로 표시하면, 각 계획에서 그 장의 가장 이른 미완료 항목을 완료 처리 */
+function markPlansForChapter(ch) {
+  const t = todayStr(); const hits = [];
+  plansAll().forEach(p => {
+    const st = planStatus(p); let found = null;
+    for (const d of st.sch) { if (d.date > t) break; const q = d.qis.find(q => qiCh(p, q) === ch && !isDone(p, q)); if (q != null) { found = q; break; } }
+    let due = found != null;
+    if (found == null && st.curRound >= 0) {
+      const w = st.rounds[st.curRound];
+      const limit = planRounds(p) > 1 ? w.end : ymd(addDays(new Date(), 7));   // 미리 읽기: 반복 계획은 이번 회차 안, 한 번 계획은 7일 안
+      for (const d of st.sch) { if (d.date <= t || d.date > w.end || d.date > limit) continue; const q = d.qis.find(q => qiCh(p, q) === ch && !isDone(p, q)); if (q != null) { found = q; break; } }
+    }
+    if (found != null) { setV('pdone', pkey(p, found), t); hits.push({ p, due }); }
+  });
+  hits.sort((a, b) => b.due - a.due);
+  return hits.map(h => h.p);
 }
-function createPlan(o) {
-  const q = planQueue(o.order);
-  setSingle('plan', { start: o.start, end: o.end, wd: o.wd, order: o.order, queue: q, all: q.slice(), total: q.length, since: todayStr(), created: now(), t: now() });
+function unmarkPlansForChapterToday(ch) {
+  const t = todayStr();
+  plansAll().forEach(p => { const pre = p.id + ':'; for (const [k, e] of Object.entries(DOC.pdone)) if (e && e.v === t && k.startsWith(pre) && qiCh(p, +k.slice(pre.length)) === ch) setV('pdone', k, null); });
+}
+function toggleItem(pid, qi) {
+  const p = planById(pid); if (!p) return;
+  const k = pkey(p, qi);
+  if (getV('pdone', k)) setV('pdone', k, null);
+  else { setV('pdone', k, todayStr()); const ch = qiCh(p, qi); const rk = `${CH[ch].b}:${CH[ch].c}`; if (!getV('read', rk)) setV('read', rk, todayStr()); }
   persist();
 }
-function rebalancePlan() {
-  const p = planObj(); if (!p) return;
-  const t = todayStr();
-  if (p.end < t) { openPlanScreen(); toast('목표일이 지났어요. 새 목표일을 정해 주세요'); return; }
-  const queue = p.queue.filter(i => !isReadForPlan(i, p));
-  setSingle('plan', Object.assign({}, p, { queue, start: t > p.start ? t : p.start, t: now() }));
-  persist(); renderHome(); toast('남은 분량을 다시 나눴어요');
+function rebalancePlan(pid) {
+  const p = planById(pid); if (!p) return;
+  const t = todayStr(); const st = planStatus(p);
+  const w = planRounds(p) > 1 ? st.rounds[st.curRound] : { start: p.start, end: p.end };
+  if (!w || w.end < t) { toast('계획 기간이 끝났어요. 새 계획을 세워 보세요'); return; }
+  const lastRound = planRounds(p) > 1 ? st.curRound : 0; const L = p.items.length;
+  const qis = [];
+  for (let q = 0; q < (lastRound + 1) * L; q++) if (!isDone(p, q)) qis.push(q);
+  p.rebase = { date: t, qis };
+  savePlan(p); renderHome(); toast(`‘${p.name}’ 남은 분량을 다시 나눴어요`);
+}
+function deletePlan(pid) {
+  const p = planById(pid); if (!p) return;
+  setV('plans', pid, null);
+  const pre = pid + ':'; for (const [k, e] of Object.entries(DOC.pdone)) if (e && e.v && k.startsWith(pre)) setV('pdone', k, null);
+  persist(); renderHome(); toast('계획을 지웠어요');
+}
+/* 예전 단일 계획(DOC.plan)을 여러 계획 구조로 옮김 */
+function migratePlans() {
+  const old = DOC.plan && DOC.plan.v;
+  if (!old || !old.all) return false;
+  const id = 'p' + (old.created || now());
+  if (!DOC.plans[id]) {
+    const items = old.all.slice();
+    const p = { id, name: `성경 전체 · ${planLenLabel(old.start, old.end)}`, scope: 'all', books: [], order: old.order || 'seq', items,
+      start: old.start, end: old.end, wd: old.wd, repeat: { n: 1, unit: 'month' }, rebase: null, created: old.created || now(), t: now() };
+    items.forEach((ch, qi) => { const r = getV('read', `${CH[ch].b}:${CH[ch].c}`); if (r && r >= (old.since || '0')) DOC.pdone[pkey(p, qi)] = { v: r, t: now() }; });
+    if (old.queue && old.queue.length < items.length) p.rebase = { date: old.start, qis: old.queue.map(ch => items.indexOf(ch)).filter(q => q >= 0 && !DOC.pdone[pkey(p, q)]) };
+    DOC.plans[id] = { v: p, t: now() };
+  }
+  DOC.plan = { v: null, t: now() };
+  return true;
+}
+function planLenLabel(s, e) {
+  const days = Math.round((parseYmd(e) - parseYmd(s)) / 864e5) + 1;
+  return days >= 700 ? '2년' : days >= 360 ? '1년' : days >= 175 ? '6개월' : days >= 85 ? '3개월' : days >= 28 ? `${Math.round(days / 30)}개월` : `${days}일`;
+}
+function scopeLabel(scope, books) {
+  if (scope === 'all') return '성경 전체';
+  const bs = [...books].sort((a, b) => a - b); if (!bs.length) return '책을 골라 주세요';
+  const set = BOOK_SETS.find(([, a, z]) => z - a + 1 === bs.length && bs[0] === a && bs[bs.length - 1] === z);
+  if (set) return set[0];
+  return bs.length === 1 ? bookName(bs[0]) : `${bookName(bs[0])} 외 ${bs.length - 1}권`;
 }
 
 /* ---------- 홈 ---------- */
@@ -404,44 +495,58 @@ function streak() {
   let n = 0; while (days.has(ymd(d))) { n++; d = addDays(d, -1); }
   return n;
 }
+const showAllMissed = {};
+const itemRow = (p, q) => { const ch = qiCh(p, q); const done = isDone(p, q);
+  return `<div class="portion ${done ? 'read' : ''}"><button class="chk" type="button" data-toggle="${p.id}|${q}" aria-label="${esc(chLabel(ch))} 읽음 표시">${ICON_CHECK}</button>
+  <button class="p-open" type="button" data-open-ch="${ch}">${esc(chLabel(ch))}</button><span class="muted small">${CH[ch].w}절</span></div>`; };
+function planCard(p) {
+  const st = planStatus(p); const t = todayStr(); const pct = st.total ? st.done / st.total : 0;
+  const rounds = planRounds(p);
+  const roundTxt = rounds > 1 ? ` · ${st.curRound >= 0 ? st.curRound + 1 : (t < p.start ? 0 : rounds)}/${rounds}회차` : '';
+  let h = `<div class="card plan-card"><div class="row-between"><b class="serif" style="font-size:16px">${esc(p.name)}</b><button class="link" type="button" data-pmenu="${p.id}">관리</button></div>
+    <div class="pbar" aria-hidden="true"><i style="width:${(pct * 100).toFixed(1)}%"></i></div>
+    <div class="muted small">${st.done}/${st.total}장 · ${Math.round(pct * 100)}%${roundTxt} · ${t < p.start ? fmtMD(p.start) + ' 시작' : '~' + fmtYMD(p.end)}</div>`;
+  if (st.behind > 0) {
+    const LIMIT = 3; const list = showAllMissed[p.id] ? st.missed : st.missed.slice(-LIMIT);
+    h += `<div class="notice stack" style="gap:8px;margin-top:10px"><span><b>${st.behind}장</b> 밀려 있어요</span>
+      <div class="chapter-nav"><button class="btn primary" type="button" data-pact="missed" data-pid="${p.id}">밀린 장 이어 읽기</button><button class="btn ghost" type="button" data-pact="rebalance" data-pid="${p.id}" style="background:var(--surface)">분량 다시 나누기</button></div></div>
+      ${st.missed.length > LIMIT && !showAllMissed[p.id] ? `<button class="link" type="button" data-pact="missed-all" data-pid="${p.id}">이전 ${st.missed.length - LIMIT}일 더 보기</button>` : ''}
+      ${list.map(d => `<div class="muted small" style="margin-top:10px;font-weight:700">밀림 · ${fmtMD(d.date)}</div>` + d.qis.map(q => itemRow(p, q)).join('')).join('')}`;
+  }
+  const day = st.todayDay || (t < p.start ? st.sch[0] : null);
+  if (st.done >= st.total) h += `<div class="notice" style="margin-top:10px">이 계획을 모두 읽었어요</div>`;
+  else if (day && day.qis.length) h += `<div class="muted small" style="margin-top:12px;font-weight:700">${st.todayDay ? '오늘' : '첫날'} · ${fmtMD(day.date)} · 약 ${estMinutes(dayChs(p, day))}분</div>` + day.qis.map(q => itemRow(p, q)).join('');
+  else if (st.next) h += `<div class="muted small" style="margin-top:10px">오늘은 쉬는 날 · 다음 ${fmtMD(st.next.date)} ${esc(groupLabel(dayChs(p, st.next)))}</div>`;
+  else if (!st.behind) h += `<div class="muted small" style="margin-top:10px">계획 기간이 끝났어요</div>`;
+  return h + '</div>';
+}
+function todayAll() {
+  const t = todayStr(); let tot = 0, done = 0; const chs = []; let first = null;
+  plansAll().forEach(p => {
+    const st = planStatus(p);
+    const nx = planNextList(p); if (first == null && nx.length) first = qiCh(p, nx[0]);
+    if (st.todayDay) st.todayDay.qis.forEach(q => { tot++; if (isDone(p, q)) done++; chs.push(qiCh(p, q)); });
+  });
+  return { tot, done, chs, first, behind: plansAll().reduce((s, p) => s + planStatus(p).behind, 0) };
+}
 function renderHome() {
   const t = new Date();
   $('#home-date').textContent = `${t.getMonth() + 1}월 ${t.getDate()}일 ${WD[wdIdx(t)]}요일`;
   renderSyncPill();
-  const p = planObj(); let h = '';
-  if (!p) {
+  const plans = plansAll(); let h = '';
+  if (!plans.length) {
     h += `<div class="hero" style="flex-direction:column;align-items:stretch;gap:8px">
       <div class="h-sub">아직 통독 계획이 없어요</div>
-      <div class="h-main">얼마 만에 성경을 완독할지 정하면<br>매일 읽을 분량을 나눠 드려요</div>
+      <div class="h-main">성경 전체든 한 권이든<br>기간을 정하면 매일 분량을 나눠 드려요</div>
       <button class="btn primary" type="button" data-act="plan" style="background:var(--hero-ink);color:var(--hero)">통독 계획 세우기</button></div>`;
   } else {
-    const st = planStatus(p); const tday = todayStr();
-    const day = st.todayDay; const pct = st.total ? st.done / st.total : 0;
-    const dayNo = tday < p.start ? 0 : st.sch.findIndex(d => d.date >= tday) + 1;
-    let main, sub;
-    if (tday < p.start) { main = groupLabel(st.sch[0] ? st.sch[0].chs : []); sub = `${fmtMD(p.start)}부터 시작`; }
-    else if (day) { main = groupLabel(day.chs); sub = `오늘 분량 · 약 ${estMinutes(day.chs)}분`; }
-    else if (st.next) { main = '오늘은 쉬는 날'; sub = `다음: ${fmtMD(st.next.date)} ${groupLabel(st.next.chs)}`; }
-    else { main = st.done >= st.total ? '완독했어요!' : '계획 기간이 끝났어요'; sub = '새 계획을 세워 보세요'; }
+    const ta = todayAll(); const pct = ta.tot ? ta.done / ta.tot : (ta.behind ? 0 : 1);
+    const main = ta.tot ? (ta.done >= ta.tot ? '오늘 분량을 다 읽었어요' : groupLabel(ta.chs)) : '오늘은 정해진 분량이 없어요';
     h += `<button class="hero" type="button" data-act="today">${ringSvg(pct)}
-      <div style="min-width:0"><div class="h-sub">${esc(planName(p))} · ${st.done}/${st.total}장${dayNo > 0 ? ` · ${dayNo}일째` : ''}</div>
-      <div class="h-main">${esc(main)}</div><div class="h-sub">${esc(sub)}${streak() ? ` · 연속 ${streak()}일` : ''}</div></div></button>`;
-    if (st.behind > 0) {
-      const md = missedDays(p);
-      h += `<div class="notice stack" style="gap:10px"><span>계획보다 <b>${st.behind}장</b> 밀려 있어요</span>
-        <div class="chapter-nav"><button class="btn primary" type="button" data-act="missed">밀린 장 이어 읽기</button><button class="btn ghost" type="button" data-act="rebalance" style="background:var(--surface)">분량 다시 나누기</button></div></div>`;
-      const LIMIT = 3; const list = showAllMissed ? md : md.slice(-LIMIT);
-      h += `<div class="card"><div class="row-between"><b style="font-size:14px">밀린 장 <span style="color:var(--accent)">${st.behind}</span></b><span class="muted small">눌러서 읽기 · 동그라미로 읽음 표시</span></div>
-        ${md.length > LIMIT && !showAllMissed ? `<button class="link" type="button" data-act="missed-all">이전 ${md.length - LIMIT}일 더 보기</button>` : ''}
-        ${list.map(d => `<div class="muted small" style="margin-top:10px;font-weight:700">${fmtMD(d.date)}</div>` + d.chs.map(i => portionRow(i, p)).join('')).join('')}</div>`;
-    }
-    const portion = day || (tday < p.start ? st.sch[0] : null);
-    if (portion && portion.chs.length) {
-      h += `<div class="card"><div class="row-between"><b style="font-size:14px">${day ? '오늘 읽을 장' : '첫날 읽을 장'}</b><span class="muted small">${fmtMD(portion.date)}</span></div>
-        ${portion.chs.map(i => portionRow(i, p)).join('')}</div>`;
-    }
-    h += weekStrip(p, st);
-    h += `<div class="row-between"><span class="muted small">목표 완독 ${fmtYMD(p.end)} · ${p.wd.map((x, i) => x ? WD[i] : '').join('')}</span><button class="link" type="button" data-act="plan">계획 변경</button></div>`;
+      <div style="min-width:0"><div class="h-sub">오늘 읽을 분량 · 계획 ${plans.length}개 · ${ta.done}/${ta.tot}장</div>
+      <div class="h-main">${esc(main)}</div><div class="h-sub">${ta.tot ? `약 ${estMinutes(ta.chs)}분` : ''}${ta.behind ? ` · 밀린 ${ta.behind}장` : ''}${streak() ? ` · 연속 ${streak()}일` : ''}</div></div></button>`;
+    h += plans.map(planCard).join('');
+    h += `<button class="btn ghost block" type="button" data-act="plan">+ 계획 추가하기</button>`;
   }
   const last = getSingle('last');
   if (last) h += `<button class="card row-between" type="button" data-act="continue" style="text-align:left;width:100%"><span><span class="muted small">이어 읽기</span><br><b class="serif" style="font-size:16px">${esc(bookName(last.b))} ${last.c}장</b></span><span style="color:var(--accent);font-weight:700">›</span></button>`;
@@ -455,101 +560,131 @@ function renderHome() {
     h += `<button class="rec" type="button" data-jump="${k}"><div class="r1"><span>${esc(refLabel(b, c, v))} · 최근 메모</span><span>${relTime(e.t)}</span></div>
       <div class="r2">${esc(stripSup(BOOKS[b].c[c - 1][v - 1]))}</div><div class="r3">${esc(e.v)}</div></button>`;
   }
-  h += `<div class="muted small" style="text-align:center;padding-top:6px"><button type="button" class="ver-btn" data-ver>말씀 서재 v${APP_VERSION} #${DEV_NO}</button></div>`;
+  h += `<div class="foot-row"><button type="button" class="ver-btn" data-ver>말씀 서재 v${APP_VERSION} #${DEV_NO}</button><button type="button" class="copy-link" data-act="copy-link">링크 복사</button></div>`;
   const body = $('#home-body'); body.innerHTML = `<div class="stack">${h}</div>`;
   body.onclick = e => {
-    const a = e.target.closest('[data-act],[data-toggle],[data-open-ch],[data-rec],[data-jump]'); if (!a) return;
-    if (a.dataset.toggle) { toggleRead(+a.dataset.toggle); renderHome(); return; }
+    const a = e.target.closest('[data-act],[data-pact],[data-toggle],[data-open-ch],[data-rec],[data-jump],[data-pmenu]'); if (!a) return;
+    if (a.dataset.toggle) { const [pid, q] = a.dataset.toggle.split('|'); toggleItem(pid, +q); renderHome(); return; }
     if (a.dataset.openCh) { const c = CH[+a.dataset.openCh]; openRead(c.b, c.c); return; }
     if (a.dataset.rec) { recTab = a.dataset.rec; go('records'); return; }
     if (a.dataset.jump) { const [b, c, v] = a.dataset.jump.split(':').map(Number); openRead(b, c, v); return; }
+    if (a.dataset.pmenu) { openPlanMenu(a.dataset.pmenu); return; }
+    if (a.dataset.pact) {
+      const pid = a.dataset.pid, act = a.dataset.pact;
+      if (act === 'rebalance') rebalancePlan(pid);
+      if (act === 'missed-all') { showAllMissed[pid] = true; renderHome(); }
+      if (act === 'missed') { const p = planById(pid); const n = planNextList(p); if (n.length) { const ch = CH[qiCh(p, n[0])]; openRead(ch.b, ch.c); } }
+      return;
+    }
     const act = a.dataset.act;
     if (act === 'plan') openPlanScreen();
-    if (act === 'rebalance') rebalancePlan();
-    if (act === 'missed-all') { showAllMissed = true; renderHome(); }
-    if (act === 'missed') { const n = planNextList(planObj()); if (n.length) openRead(CH[n[0]].b, CH[n[0]].c); }
+    if (act === 'copy-link') copyAppLink();
     if (act === 'continue') { const l = getSingle('last'); openRead(l.b, l.c); }
-    if (act === 'today') {
-      const p = planObj(); const st = planStatus(p);
-      const portion = st.todayDay || st.sch.find(d => d.date >= todayStr());
-      const first = portion && (portion.chs.find(i => !isReadForPlan(i, p)) ?? portion.chs[0]);
-      if (first != null) openRead(CH[first].b, CH[first].c); else go('read');
-    }
+    if (act === 'today') { const f = todayAll().first; if (f != null) openRead(CH[f].b, CH[f].c); else go('read'); }
   };
 }
-const portionRow = (i, p) => `<div class="portion ${isReadForPlan(i, p) ? 'read' : ''}"><button class="chk" type="button" data-toggle="${i}" aria-label="${esc(chLabel(i))} 읽음 표시">${ICON_CHECK}</button>
-  <button class="p-open" type="button" data-open-ch="${i}">${esc(chLabel(i))}</button><span class="muted small">${CH[i].w}절</span></div>`;
-const planName = p => {
-  const days = Math.round((parseYmd(p.end) - parseYmd(p.start)) / 864e5) + 1;
-  const o = { seq: '성경 순서', mix: '구약+신약', chron: '역사 순서' }[p.order];
-  const len = days >= 700 ? '2년 1독' : days >= 360 ? '1년 1독' : days >= 175 ? '6개월 1독' : days >= 85 ? '3개월 1독' : `${days}일 1독`;
-  return `${len} · ${o}`;
-};
-function weekStrip(p, st) {
-  const t = new Date(); const mon = addDays(t, -wdIdx(t)); const tday = todayStr();
-  const byDate = Object.fromEntries(st.sch.map(d => [d.date, d]));
-  let h = '<div class="week">';
-  for (let i = 0; i < 7; i++) {
-    const ds = ymd(addDays(mon, i)); const d = byDate[ds];
-    let cls = '', lab = '';
-    if (!d) { cls = 'off'; lab = (ds < p.start || ds > p.end) ? '' : '쉼'; }
-    else {
-      const all = d.chs.length && d.chs.every(x => isReadForPlan(x, p));
-      if (ds === tday) { cls = all ? 'today done' : 'today'; lab = all ? '완료' : '오늘'; }
-      else if (all) { cls = 'done'; lab = '완료'; }
-      else if (ds < tday) { lab = '밀림'; }
-      else lab = '예정';
-    }
-    h += `<div class="d ${cls}"><span class="dot">${WD[i]}</span><span>${lab}</span></div>`;
-  }
-  return h + '</div>';
+async function copyAppLink() {
+  const url = location.origin + location.pathname;
+  try { await navigator.clipboard.writeText(url); toast('앱 링크를 복사했어요'); }
+  catch (e) { toast(url); }
+}
+function openPlanMenu(pid) {
+  const p = planById(pid); if (!p) return;
+  const st = planStatus(p);
+  openSheet('계획 관리', `<div class="stack">
+    <label class="field"><span>계획 이름</span><input id="pm-name" value="${esc(p.name)}" maxlength="40"></label>
+    <div class="muted small" style="line-height:1.7">${esc(scopeLabel(p.scope, p.books))} · ${p.items.length}장${planRounds(p) > 1 ? ` × ${planRounds(p)}회 (${p.repeat.unit === 'week' ? '매주' : '매달'})` : ''}<br>
+      ${fmtYMD(p.start)} ~ ${fmtYMD(p.end)} · 읽는 요일 ${p.wd.map((x, i) => x ? WD[i] : '').join('')}<br>진행 ${st.done}/${st.total}장</div>
+    <button class="btn primary block" type="button" id="pm-save">이름 저장</button>
+    <button class="btn ghost block" type="button" id="pm-del">이 계획 지우기</button></div>`, sh => {
+    $('#pm-save', sh).onclick = () => { const v = $('#pm-name', sh).value.trim(); if (v) { p.name = v; savePlan(p); } closeSheet(); renderHome(); };
+    $('#pm-del', sh).onclick = e => {
+      const b = e.currentTarget;
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 지울까요? 한 번 더 누르면 지워져요'; b.style.color = 'var(--accent)'; return; }
+      closeSheet(); deletePlan(pid);
+    };
+  });
 }
 
 /* ---------- 통독 계획 세우기 화면 ---------- */
 let planDraft = null;
+const ONCE = [['1w', '1주', 'd', 7], ['2w', '2주', 'd', 14], ['1m', '1개월', 'm', 1], ['3m', '3개월', 'm', 3], ['6m', '6개월', 'm', 6], ['1y', '1년', 'm', 12], ['2y', '2년', 'm', 24], ['custom', '직접', '', 0]];
 function openPlanScreen() {
-  const p = planObj(); const t = todayStr();
-  planDraft = { period: '1y', start: t, end: '', wd: p ? p.wd.slice() : [1, 1, 1, 1, 1, 1, 1], order: p ? p.order : 'seq' };
+  const t = todayStr(); const first = !plansAll().length;
+  planDraft = { scope: first ? 'all' : 'books', books: new Set(first ? [] : [65]), mode: first ? 'once' : 'repeat', period: first ? '1y' : '1m',
+    unit: 'month', count: 12, start: t, end: '', wd: [1, 1, 1, 1, 1, 1, 1], order: 'seq', name: '' };
   show('plan'); renderPlan();
 }
-const PERIODS = [['3m', '3개월', 90], ['6m', '6개월', 182], ['1y', '1년', 365], ['2y', '2년', 730], ['custom', '직접', 0]];
-function draftEnd(d) {
-  if (d.period === 'custom') return d.end || ymd(addDays(parseYmd(d.start), 99));
-  const n = PERIODS.find(x => x[0] === d.period)[2];
-  return ymd(addDays(parseYmd(d.start), n - 1));
+function draftPlan(d) {
+  const items = planItems(d.scope, d.books, d.order);
+  let end, repeat = { n: 1, unit: d.unit };
+  if (d.mode === 'repeat') {
+    repeat.n = Math.max(2, d.count);
+    const s0 = parseYmd(d.start);
+    end = ymd(d.unit === 'week' ? addDays(s0, 7 * repeat.n - 1) : addDays(addMonths(s0, repeat.n), -1));
+  } else if (d.period === 'custom') end = d.end || ymd(addDays(parseYmd(d.start), 29));
+  else { const o = ONCE.find(x => x[0] === d.period); end = ymd(o[2] === 'd' ? addDays(parseYmd(d.start), o[3] - 1) : addDays(addMonths(parseYmd(d.start), o[3]), -1)); }
+  const autoName = `${scopeLabel(d.scope, d.books)} · ${d.mode === 'repeat' ? `${d.unit === 'week' ? '매주' : '매달'} × ${repeat.n}` : (ONCE.find(x => x[0] === d.period) || [0, ''])[1] === '직접' ? planLenLabel(d.start, end) : ONCE.find(x => x[0] === d.period)[1]}`;
+  return { id: 'draft', name: d.name.trim() || autoName, autoName, scope: d.scope, books: [...d.books].sort((a, b) => a - b), order: d.scope === 'all' ? d.order : 'seq',
+    items, start: d.start, end, wd: d.wd.slice(), repeat, rebase: null, created: now(), t: -1 };
 }
 function renderPlan() {
-  const d = planDraft; const end = draftEnd(d);
-  const fake = { start: d.start, end, wd: d.wd, order: d.order, queue: planQueue(d.order), t: -1 };
-  const sch = schedule(fake); const n = sch.length;
-  const avgCh = n ? (TOTAL_CH() / n) : 0;
-  const avgMin = n ? Math.round(31101 * 0.15 / n) : 0;
+  const d = planDraft; const fp = draftPlan(d);
+  const ok = fp.items.length > 0;
+  const sch = ok ? planSchedule(fp) : []; const n = sch.length; const total = planTotal(fp);
+  const verses = fp.items.reduce((s, i) => s + CH[i].w, 0) * planRounds(fp);
+  const bookPick = d.scope === 'books' ? `
+    <div class="chips">${BOOK_SETS.map(([lab, a, z]) => { const on = [...Array(z - a + 1)].every((_, k) => d.books.has(a + k)) && d.books.size === z - a + 1;
+      return `<button type="button" class="${on ? 'on' : ''}" data-set="${a}-${z}">${lab}</button>`; }).join('')}</div>
+    <details class="book-pick" ${d.books.size && !BOOK_SETS.some(([, a, z]) => d.books.size === z - a + 1 && d.books.has(a) && d.books.has(z)) ? 'open' : ''}><summary>책 직접 고르기 (${d.books.size}권 선택)</summary>
+      <div class="book-group">구약</div><div class="book-grid">${BOOKS.slice(0, 39).map((bk, i) => `<button type="button" data-bk="${i}" class="${d.books.has(i) ? 'on' : ''}">${esc(bk.n)}</button>`).join('')}</div>
+      <div class="book-group">신약</div><div class="book-grid">${BOOKS.slice(39).map((bk, i) => `<button type="button" data-bk="${39 + i}" class="${d.books.has(39 + i) ? 'on' : ''}">${esc(bk.n)}</button>`).join('')}</div></details>` : '';
   let h = `<div class="stack">
-  <div class="field"><span>얼마 만에 완독할까요?</span>
-    <div class="opt-grid" style="grid-template-columns:repeat(5,1fr)">${PERIODS.map(([id, lab]) => `<button type="button" class="opt ${d.period === id ? 'on' : ''}" data-period="${id}">${lab}</button>`).join('')}</div></div>
+  <div class="field"><span>무엇을 읽을까요?</span>
+    <div class="opt-grid" style="grid-template-columns:1fr 1fr"><button type="button" class="opt ${d.scope === 'all' ? 'on' : ''}" data-scope="all">성경 전체</button><button type="button" class="opt ${d.scope === 'books' ? 'on' : ''}" data-scope="books">일부 (책 고르기)</button></div>
+    ${bookPick}
+    <div class="muted small" style="font-weight:400">${esc(scopeLabel(d.scope, d.books))} · ${fp.items.length.toLocaleString()}장</div></div>
+  <div class="field"><span>어떻게 읽을까요?</span>
+    <div class="opt-grid" style="grid-template-columns:1fr 1fr"><button type="button" class="opt ${d.mode === 'once' ? 'on' : ''}" data-mode="once">기간 안에 한 번</button><button type="button" class="opt ${d.mode === 'repeat' ? 'on' : ''}" data-mode="repeat">반복해서 여러 번</button></div>
+    ${d.mode === 'once' ? `<div class="opt-grid" style="grid-template-columns:repeat(4,1fr)">${ONCE.map(([id, lab]) => `<button type="button" class="opt ${d.period === id ? 'on' : ''}" data-period="${id}">${lab}</button>`).join('')}</div>`
+      : `<div class="row-between" style="font-weight:400"><div class="opt-grid" style="grid-template-columns:1fr 1fr;flex:1"><button type="button" class="opt ${d.unit === 'week' ? 'on' : ''}" data-unit="week">매주</button><button type="button" class="opt ${d.unit === 'month' ? 'on' : ''}" data-unit="month">매달</button></div>
+        <div class="stepper"><button type="button" data-cnt="-1" aria-label="횟수 줄이기">−</button><b>${Math.max(2, d.count)}회</b><button type="button" data-cnt="1" aria-label="횟수 늘리기">+</button></div></div>
+        <div class="muted small" style="font-weight:400">${d.unit === 'week' ? '한 주' : '한 달'}에 한 번씩 다 읽고, 이걸 ${Math.max(2, d.count)}번 반복해요</div>`}
+  </div>
   <div class="custom-date"><label>시작 <input type="date" id="pl-start" value="${d.start}"></label>
-    ${d.period === 'custom' ? `<label>완독 목표 <input type="date" id="pl-end" value="${end}" min="${d.start}"></label>` : `<span>→ 목표 <b style="color:var(--ink)">${fmtYMD(end)}</b></span>`}</div>
+    ${d.mode === 'once' && d.period === 'custom' ? `<label>끝 <input type="date" id="pl-end" value="${fp.end}" min="${d.start}"></label>` : `<span>→ ${fmtYMD(fp.end)}</span>`}</div>
   <div class="field"><span>읽는 요일</span>
     <div class="opt-grid w7">${WD.map((w, i) => `<button type="button" class="opt ${d.wd[i] ? 'on' : ''}" data-wd="${i}" aria-pressed="${!!d.wd[i]}">${w}</button>`).join('')}</div></div>
-  <div class="field"><span>읽는 순서</span><div class="opt-list">
+  ${d.scope === 'all' ? `<div class="field"><span>읽는 순서</span><div class="opt-list">
     ${[['seq', '성경 순서', '창세기부터 요한계시록까지'], ['mix', '구약 + 신약 함께', '매일 구약과 신약을 나눠 읽기'], ['chron', '역사 순서', '사건이 일어난 순서에 가깝게 권 단위로 재배치']]
-      .map(([id, lab, ds]) => `<button type="button" class="opt-wide ${d.order === id ? 'on' : ''}" data-order="${id}"><b>${lab}</b><small>${ds}</small></button>`).join('')}</div></div>
+      .map(([id, lab, ds]) => `<button type="button" class="opt-wide ${d.order === id ? 'on' : ''}" data-order="${id}"><b>${lab}</b><small>${ds}</small></button>`).join('')}</div></div>` : ''}
+  <label class="field"><span>계획 이름</span><input id="pl-name" value="${esc(d.name)}" placeholder="${esc(fp.autoName)}" maxlength="40"></label>
   <div class="summary">
-    <div class="row-between"><span class="sub">전체 ${TOTAL_CH().toLocaleString()}장 · 읽는 날 ${n}일</span><span class="sub">하루 약 ${avgMin}분</span></div>
-    <div class="big">${n ? `하루 약 ${avgCh.toFixed(1)}장` : '읽는 날이 없어요'}</div>
-    <div class="pv">${sch.slice(0, 4).map(x => `<div><span>${fmtMD(x.date)}</span><span>${esc(groupLabel(x.chs))}</span></div>`).join('')}${n > 4 ? `<div><span>…</span><span>${fmtMD(sch[n - 1].date)} ${esc(groupLabel(sch[n - 1].chs))}</span></div>` : ''}</div>
+    <div class="row-between"><span class="sub">${total.toLocaleString()}장${planRounds(fp) > 1 ? ` (${fp.items.length}장 × ${planRounds(fp)}회)` : ''} · 읽는 날 ${n}일</span><span class="sub">하루 약 ${n ? Math.round(verses * 0.15 / n) : 0}분</span></div>
+    <div class="big">${!ok ? '책을 골라 주세요' : n ? `하루 약 ${(total / n).toFixed(1)}장` : '읽는 날이 없어요'}</div>
+    <div class="pv">${sch.slice(0, 4).map(x => `<div><span>${fmtMD(x.date)}</span><span>${esc(groupLabel(dayChs(fp, x)))}</span></div>`).join('')}${n > 4 ? `<div><span>…</span><span>${fmtMD(sch[n - 1].date)} ${esc(groupLabel(dayChs(fp, sch[n - 1])))}</span></div>` : ''}</div>
   </div>
-  <div class="muted small">분량은 장 수가 아니라 절 수 기준으로 고르게 나눠요 (예: 시편 119편처럼 긴 장은 그날 분량이 줄어요).</div>
-  <button class="btn primary block" type="button" id="pl-go" ${n ? '' : 'disabled'}>${planObj() ? '새 계획으로 바꾸기' : '이 계획으로 시작하기'}</button>
+  <div class="muted small">분량은 절 수 기준으로 고르게 나눠요. 계획은 여러 개 함께 진행할 수 있고, 같은 장을 읽으면 모든 계획에 함께 체크돼요.</div>
+  <button class="btn primary block" type="button" id="pl-go" ${ok && n ? '' : 'disabled'}>이 계획 추가하기</button>
   </div>`;
-  const body = $('#plan-body'); body.innerHTML = h;
+  const body = $('#plan-body'); const sc = body.scrollTop; body.innerHTML = h; body.scrollTop = sc;
   body.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.period) { d.period = b.dataset.period; if (d.period === 'custom' && !d.end) d.end = ymd(addDays(parseYmd(d.start), 99)); renderPlan(); }
+    if (b.dataset.scope) { d.scope = b.dataset.scope; if (d.scope === 'books' && !d.books.size) d.books = new Set([65]); renderPlan(); }
+    else if (b.dataset.set) { const [a, z] = b.dataset.set.split('-').map(Number); d.books = new Set([...Array(z - a + 1)].map((_, k) => a + k)); renderPlan(); }
+    else if (b.dataset.bk) { const i = +b.dataset.bk; d.books.has(i) ? d.books.delete(i) : d.books.add(i); renderPlan(); }
+    else if (b.dataset.mode) { d.mode = b.dataset.mode; renderPlan(); }
+    else if (b.dataset.period) { d.period = b.dataset.period; renderPlan(); }
+    else if (b.dataset.unit) { d.unit = b.dataset.unit; if (d.unit === 'week' && d.count === 12) d.count = 4; renderPlan(); }
+    else if (b.dataset.cnt) { d.count = Math.max(2, Math.min(60, Math.max(2, d.count) + +b.dataset.cnt)); renderPlan(); }
     else if (b.dataset.wd) { const i = +b.dataset.wd; d.wd[i] = d.wd[i] ? 0 : 1; if (!d.wd.some(Boolean)) d.wd[i] = 1; renderPlan(); }
     else if (b.dataset.order) { d.order = b.dataset.order; renderPlan(); }
-    else if (b.id === 'pl-go') { createPlan({ start: d.start, end, wd: d.wd, order: d.order }); toast('통독 계획을 시작했어요'); go('home'); }
+    else if (b.id === 'pl-go') {
+      const p = draftPlan(d); p.id = 'p' + now(); p.created = now(); delete p.autoName;
+      savePlan(p); toast(`‘${p.name}’ 계획을 추가했어요`); go('home');
+    }
   };
+  $('#pl-name').oninput = e => { d.name = e.target.value; };
   $('#pl-start').onchange = e => { if (e.target.value) { d.start = e.target.value; if (d.end && d.end < d.start) d.end = ''; renderPlan(); } };
   const pe = $('#pl-end'); if (pe) pe.onchange = e => { if (e.target.value && e.target.value >= d.start) { d.end = e.target.value; renderPlan(); } };
 }
@@ -950,22 +1085,20 @@ function bind() {
   $('#btn-mark-read').onclick = () => {
     const k = `${cur.b}:${cur.c}`; const was = getV('read', k);
     setV('read', k, was ? null : todayStr()); persist(); renderRead(true);
+    const i = CH_IDX[k];
     if (!was) {
-      const i = CH_IDX[k];
-      const p = planObj();
-      const next = p ? planNextList(p) : [];
-      const wasPlanned = p && (missedDays(p).length || next.length) && (p.all || []).includes(i) && schedule(p).some(d => d.date <= todayStr() && d.chs.includes(i));
-      if (wasPlanned && next.length) {
-        const n = next[0];
-        toast(`읽음 표시했어요 · 다음 통독: ${chLabel(n)}`);
+      const hits = markPlansForChapter(i); persist();
+      const nx = hits.length ? planNextList(hits[0]) : [];
+      if (nx.length) {
+        const n = qiCh(hits[0], nx[0]);
+        toast(`읽음 표시했어요 · 다음: ${chLabel(n)}`);
         setTimeout(() => { sel.clear(); closeActionBar(); openRead(CH[n].b, CH[n].c); }, 700);
-      } else if (wasPlanned) {
-        toast('오늘 통독 분량을 모두 읽었어요');
-      } else {
+      } else if (hits.length) toast(`‘${hits[0].name}’ 오늘 분량을 모두 읽었어요`);
+      else {
         toast(i < CH.length - 1 ? '읽음 표시했어요 · 다음 장으로 넘어가요' : '읽음 표시했어요');
         if (i < CH.length - 1) setTimeout(() => moveCh(1), 700);
       }
-    }
+    } else { unmarkPlansForChapterToday(i); persist(); }
   };
   $('#sheet-backdrop').onclick = closeSheet;
   $('#verses').onclick = e => {
@@ -1017,6 +1150,7 @@ async function start() {
   try { await loadBible(); }
   catch (e) { $('#loading').innerHTML = `<div class="loading-title">불러오기 실패</div><div class="loading-sub">${esc(e.message)}</div>`; return; }
   $('#loading').hidden = true;
+  if (migratePlans()) persist();
   const last = getSingle('last'); if (last && BOOKS[last.b] && BOOKS[last.b].c[last.c - 1]) cur = { b: last.b, c: last.c };
   if (LOCAL.syncCode) { if (!LOCAL.docOwner) LOCAL.docOwner = LOCAL.syncCode; enterApp(); }
   else showKeyScreen();
