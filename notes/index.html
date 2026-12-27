@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F7F3EA">
+<title>말씀 노트 · 예배 · 성경공부</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/style.css">
+<link rel="stylesheet" href="notes.css">
+</head>
+<body data-theme="paper">
+<div id="app" class="notes-app">
+  <div id="loading" class="loading"><div class="loading-title">말씀 노트</div><div class="loading-sub">불러오는 중…</div></div>
+  <section class="screen" id="scr-gate" hidden><div class="scroll pad" id="gate-body"></div></section>
+  <section class="screen" id="scr-list" hidden>
+    <header class="top">
+      <a class="icon-btn" href="../" aria-label="말씀 서재로" title="말씀 서재로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></a>
+      <div class="grow"><div class="muted small">말씀 서재와 같은 키</div><h1 class="serif">말씀 노트</h1></div>
+      <button class="btn primary" type="button" id="btn-new" style="min-height:44px">+ 새 노트</button>
+    </header>
+    <div class="n-filters" id="n-filters"></div>
+    <div class="n-search"><input id="n-q" type="search" placeholder="제목·내용·성구로 찾기" aria-label="노트 찾기"></div>
+    <div class="scroll pad" id="list-body"></div>
+  </section>
+  <section class="screen" id="scr-edit" hidden>
+    <header class="top" style="padding-left:8px">
+      <button class="icon-btn" type="button" id="ed-back" aria-label="목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+      <div class="grow serif" style="font-size:18px;font-weight:700">노트</div>
+      <span class="sync-pill" id="ed-status">자동 저장</span>
+      <button class="icon-btn" type="button" id="ed-del" aria-label="노트 지우기" title="노트 지우기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+    </header>
+    <div class="scroll pad" id="edit-body"></div>
+  </section>
+  <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="notes.js"></script>
+</body>
+</html>

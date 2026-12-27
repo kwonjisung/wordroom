@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.6.1';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.7.0';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -75,7 +75,7 @@ function buildFlat() {
 /* ---------- 저장소 (로컬 + 동기화) ---------- */
 const LS_KEY = 'malsseum-seojae-v1';
 const LS_LOCAL = 'malsseum-seojae-local-v1';   // 동기화하지 않는 이 기기 설정(최근 검색 등)
-const emptyDoc = () => ({ hl: {}, memo: {}, bm: {}, read: {}, cnote: {}, plans: {}, pdone: {}, plan: null, settings: null, last: null });
+const emptyDoc = () => ({ hl: {}, memo: {}, bm: {}, read: {}, cnote: {}, plans: {}, pdone: {}, snotes: {}, plan: null, settings: null, last: null });
 let DOC = emptyDoc();
 let LOCAL = { syncCode: '', docOwner: '', lastSync: 0, syncState: 'local', recent: [] };
 
@@ -85,7 +85,12 @@ function loadStore() {
 }
 function saveLocal() { try { localStorage.setItem(LS_LOCAL, JSON.stringify(LOCAL)); } catch (e) {} }
 function persist() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(DOC)); } catch (e) { toast('기기 저장 공간이 부족해요'); }
+  try {
+    // 같은 기기의 다른 화면(말씀 노트 등)이 저장한 내용과 먼저 합친 뒤 저장
+    const other = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (other) DOC = mergeDocs(DOC, other);
+    localStorage.setItem(LS_KEY, JSON.stringify(DOC));
+  } catch (e) { toast('기기 저장 공간이 부족해요'); }
   scheduleSync();
 }
 /* 지도형 항목: {v, t} — v가 null이면 삭제(다른 기기에도 삭제를 전달) */
@@ -97,7 +102,9 @@ const liveEntries = map => Object.entries(DOC[map]).filter(([, e]) => e && e.v !
 
 function mergeDocs(a, b) {
   const out = emptyDoc();
-  for (const m of ['hl', 'memo', 'bm', 'read', 'cnote', 'plans', 'pdone']) {
+  const SINGLES = ['plan', 'settings', 'last'];
+  const maps = new Set([...Object.keys(out), ...Object.keys(a || {}), ...Object.keys(b || {})].filter(k => !SINGLES.includes(k)));
+  for (const m of maps) {   // 지도형 항목은 모두 항목 단위로 병합 (말씀 노트 등 새 항목도 자동 포함)
     out[m] = Object.assign({}, a[m] || {});
     for (const [k, e] of Object.entries(b[m] || {})) if (!out[m][k] || (e && e.t > out[m][k].t)) out[m][k] = e;
   }
@@ -243,6 +250,14 @@ function showKeyScreen() {
   draw();
 }
 function enterApp() { go('home'); syncNow(); }
+/* 말씀 노트에서 성구를 누르면 #read/책/장/절 로 들어옴 */
+function handleHash() {
+  const m = location.hash.match(/^#read\/(\d+)\/(\d+)(?:\/(\d+))?/); if (!m || !LOCAL.syncCode) return;
+  const b = +m[1], c = +m[2], v = +(m[3] || 0);
+  history.replaceState(null, '', location.pathname);
+  if (BOOKS[b] && BOOKS[b].c[c - 1]) openRead(b, c, v);
+}
+window.addEventListener('hashchange', () => { if (BOOKS.length) handleHash(); });
 
 /* ---------- 설정 ---------- */
 const settings = () => (() => { const s = Object.assign({ theme: 'paper', fs: 18, lh: 1.9, layout: 'lines', para: false, noteOpen: false }, getSingle('settings') || {}); if (s.layout === 'para') { s.layout = 'flow'; s.para = true; } return s; })();
@@ -548,6 +563,7 @@ function renderHome() {
     h += plans.map(planCard).join('');
     h += `<button class="btn ghost block" type="button" data-act="plan">+ 계획 추가하기</button>`;
   }
+  h += `<a class="card row-between" href="notes/" style="text-decoration:none;color:inherit"><span><span class="muted small">예배 · 성경공부 · 큐티</span><br><b class="serif" style="font-size:16px">말씀 노트 열기</b> <span class="muted small">${liveEntries('snotes').length}개</span></span><span style="color:var(--accent);font-weight:700">›</span></a>`;
   const last = getSingle('last');
   if (last) h += `<button class="card row-between" type="button" data-act="continue" style="text-align:left;width:100%"><span><span class="muted small">이어 읽기</span><br><b class="serif" style="font-size:16px">${esc(bookName(last.b))} ${last.c}장</b></span><span style="color:var(--accent);font-weight:700">›</span></button>`;
   h += `<h2 class="sec">내 기록</h2><div class="stats">
@@ -689,6 +705,45 @@ function renderPlan() {
   const pe = $('#pl-end'); if (pe) pe.onchange = e => { if (e.target.value && e.target.value >= d.start) { d.end = e.target.value; renderPlan(); } };
 }
 
+/* ---------- 말씀 노트 연결 (같은 키의 DOC.snotes 만 사용) ---------- */
+const KIND = { worship: '예배', study: '성경공부', qt: '큐티' };
+function chapterLinks(b, c) {
+  const byV = {}; const all = new Set();
+  liveEntries('snotes').forEach(([id, e]) => {
+    (e.v.refs || []).forEach(r => {
+      if (r.b !== b || r.c !== c) return;
+      all.add(id);
+      const v2 = r.v2 || r.v1;
+      if (r.v1) for (let v = r.v1; v <= v2; v++) (byV[v] = byV[v] || []).includes(id) || byV[v].push(id);
+    });
+  });
+  return { byV, all: [...all] };
+}
+const refText = r => `${bookName(r.b)} ${r.c}${r.v1 ? ':' + r.v1 + (r.v2 && r.v2 !== r.v1 ? '-' + r.v2 : '') : '장'}`;
+function noteSummary(n) {
+  const lines = (n.body || '').split('\n').map(x => x.trim()).filter(x => x && !/^\d+\.$/.test(x) && !/^(제목|핵심내용|인물|장소|궁금점)/.test(x));
+  return lines.slice(0, 3).join(' · ');
+}
+function openLinkedNotes(ids, title) {
+  const notes = (ids || []).map(id => getV('snotes', id)).filter(Boolean).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  openSheet(title, notes.map(n => `<div class="rec" style="cursor:default">
+      <div class="r1"><span>${esc(KIND[n.kind] || '노트')} · ${n.date ? fmtMD(n.date) : ''}</span><span>${(n.files || []).length ? '첨부 ' + n.files.length : ''}</span></div>
+      <div class="r2" style="font-weight:700">${esc(n.title || '제목 없음')}</div>
+      ${noteSummary(n) ? `<div class="r3">${esc(noteSummary(n))}</div>` : ''}
+      <div class="muted small">성구: ${esc((n.refs || []).map(refText).join(' · '))}</div>
+      <div class="chapter-nav" style="margin-top:6px"><button class="btn ghost" type="button" data-import="${n.id}">장 노트로</button><a class="btn primary" href="notes/#${encodeURIComponent(n.id)}" style="text-decoration:none">노트 열기</a></div>
+    </div>`).join('') || '<div class="empty">연결된 노트가 없어요</div>', sh => {
+    $('.sheet-body', sh).onclick = e => {
+      const x = e.target.closest('[data-import]'); if (!x) return;
+      const n = getV('snotes', x.dataset.import); if (!n) return;
+      const k = `${cur.b}:${cur.c}`; const old = getV('cnote', k) || '';
+      const block = `[${KIND[n.kind] || '노트'} ${n.date ? fmtYMD(n.date) : ''}] ${n.title || ''}\n${n.body || ''}\n성구: ${(n.refs || []).map(refText).join(', ')}`;
+      setV('cnote', k, old.trim() ? old + '\n\n' + block : block); persist();
+      closeSheet(); updateSettings({ noteOpen: true }); renderRead(true); toast('장 노트로 가져왔어요');
+    };
+  });
+}
+
 /* ---------- 성경 읽기 ---------- */
 let cur = { b: 0, c: 1 }; let sel = new Set(); let flashV = 0;
 const stripSup = t => t.replace(/^\{[^}]*\}\s*/, '');
@@ -699,6 +754,8 @@ function renderRead(keepScroll) {
   $('#read-title').textContent = `${c}장`;
   $('#read-meta').textContent = `${b < OT_COUNT ? '구약' : '신약'} · ${bk.c[c - 1].length}절`;
   const vs = bk.c[c - 1];
+  const linked = chapterLinks(b, c);
+  const cb = $('#ch-notes'); cb.hidden = !linked.all.length; cb.textContent = `연결된 노트 ${linked.all.length}`;
   const flow = settings().layout === 'flow';
   const paraOn = settings().para && !!PARAS;
   const pinfo = paraOn ? PARAS[b][c - 1] : null;
@@ -712,7 +769,7 @@ function renderRead(keepScroll) {
     const m = t.match(/^(\{[^}]*\})\s*(.*)$/);
     const body = m ? `<span class="sup">${esc(m[1])}</span> ${esc(m[2])}` : esc(t);
     const tag = flow ? 'span' : 'p';
-    h += `<${tag} class="v ${sel.has(v) ? 'sel' : ''}" data-v="${v}"><span class="n">${v}</span><span class="t ${hl ? 'hl-' + hl : ''}">${body}</span>${bm ? '<span class="bm" aria-label="북마크"></span>' : ''}</${tag}>`;
+    h += `<${tag} class="v ${sel.has(v) ? 'sel' : ''}" data-v="${v}"><span class="n">${v}</span><span class="t ${hl ? 'hl-' + hl : ''}">${body}</span>${bm ? '<span class="bm" aria-label="북마크"></span>' : ''}${linked.byV[v] ? `<button class="vnote" type="button" data-vnote="${v}" aria-label="${v}절과 연결된 노트 ${linked.byV[v].length}개">노트 ${linked.byV[v].length}</button>` : ''}</${tag}>`;
     if (memo) h += flow
       ? `<button class="memo-ico" type="button" data-memo="${v}" aria-label="${v}절 메모 보기">${ICON_PEN}</button> `
       : `<button class="memo" type="button" data-memo="${v}">${ICON_PEN}<span>${esc(memo)}</span></button>`;
@@ -1071,6 +1128,7 @@ function bind() {
   $('#btn-book').onclick = () => openToc();
   $('#btn-font').onclick = openFont;
   $('#btn-note').onclick = () => toggleNote();
+  $('#ch-notes').onclick = () => openLinkedNotes(chapterLinks(cur.b, cur.c).all, `${bookName(cur.b)} ${cur.c}장과 연결된 노트`);
   $('#note-close').onclick = () => toggleNote(false);
   $('#note-sample').onclick = () => {
     const ta = $('#note-text');
@@ -1110,6 +1168,7 @@ function bind() {
   };
   $('#sheet-backdrop').onclick = closeSheet;
   $('#verses').onclick = e => {
+    const vn = e.target.closest('[data-vnote]'); if (vn) { const v = +vn.dataset.vnote; openLinkedNotes(chapterLinks(cur.b, cur.c).byV[v], `${refLabel(cur.b, cur.c, v)}과 연결된 노트`); return; }
     const m = e.target.closest('[data-memo]'); if (m) { openMemo(+m.dataset.memo); return; }
     const p = e.target.closest('.v'); if (!p) return;
     const v = +p.dataset.v;
@@ -1150,6 +1209,7 @@ function bind() {
   $('#home-sync').onclick = () => { recTab = 'set'; go('records'); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncNow(); if (!$('#screen-home').hidden) renderHome(); } });
   window.addEventListener('online', () => syncNow());
+  window.addEventListener('storage', e => { if (e.key === LS_KEY && e.newValue) { try { DOC = mergeDocs(DOC, JSON.parse(e.newValue)); refreshCurrent(); } catch (er) {} } });
 }
 
 /* ---------- 시작 ---------- */
@@ -1160,7 +1220,7 @@ async function start() {
   $('#loading').hidden = true;
   if (migratePlans()) persist();
   const last = getSingle('last'); if (last && BOOKS[last.b] && BOOKS[last.b].c[last.c - 1]) cur = { b: last.b, c: last.c };
-  if (LOCAL.syncCode) { if (!LOCAL.docOwner) LOCAL.docOwner = LOCAL.syncCode; enterApp(); }
+  if (LOCAL.syncCode) { if (!LOCAL.docOwner) LOCAL.docOwner = LOCAL.syncCode; enterApp(); handleHash(); }
   else showKeyScreen();
   setTimeout(buildFlat, 300);
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) {

@@ -297,3 +297,7 @@ body.note-open #app{max-width:1280px}
 
 .note-sample{border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:99px;min-height:34px;padding:0 12px;font-size:12px;font-weight:700;margin-right:2px;white-space:nowrap}
 .note-head{gap:6px}
+
+/* 말씀 노트 연결 표시 */
+.ch-notes{border:0;background:var(--accent);color:var(--accent-ink);border-radius:99px;font-size:11px;font-weight:700;min-height:28px;padding:0 10px;flex:none}
+.vnote{border:0;background:var(--accent);color:var(--accent-ink);border-radius:99px;font-family:'Noto Sans KR',sans-serif;font-size:11px;font-weight:700;padding:1px 8px;margin-left:6px;vertical-align:middle;line-height:1.6;text-indent:0}
