@@ -5,7 +5,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = '1.7.2', DEV_NO = '009';
+const APP_VERSION = '1.7.3', DEV_NO = '009';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,7 +16,6 @@ const parseYmd = s => { const [y, m, d] = s.split('-').map(Number); return new D
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const fmtD = s => { if (!s) return ''; const d = parseYmd(s); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} (${WD[d.getDay()]})`; };
 const KIND = { worship: '예배', study: '성경공부', qt: '큐티' };
-const TEMPLATE = '제목 : \n\n핵심내용\n1.\n2.\n3.\n\n인물 (간략설명)\n1.\n2.\n3.\n\n장소\n1.\n2.\n3.\n\n궁금점 및 느낀점.\n1.\n2.\n3.\n';
 
 /* ---------- 저장소 (말씀 서재와 같은 형식) ---------- */
 const LS_KEY = 'malsseum-seojae-v1', LS_LOCAL = 'malsseum-seojae-local-v1';
@@ -184,7 +183,7 @@ function renderEdit() {
     <div id="ed-refview"></div>
     <div class="field"><span>첨부 (PDF · 사진)</span><div class="files" id="ed-files"></div>
       <input type="file" id="ed-file" accept="application/pdf,image/*" multiple hidden></div>
-    <div class="sec-h"><span>정리</span><button class="note-sample" type="button" id="ed-sample">묵상 샘플</button></div>
+    <div class="sec-h"><span>정리</span></div>
     <textarea class="ed-body" id="ed-body" placeholder="말씀 내용, 적용, 기도 제목… 성구를 ‘롬 8:28’처럼 쓰면 자동으로 연결돼요">${esc(n.body || '')}</textarea>
     <div id="ed-autorefs"></div>
     ${footer()}</div>`;
@@ -295,10 +294,6 @@ function bind() {
   };
   $('#edit-body').addEventListener('click', e => {
     const k = e.target.closest('[data-kind]'); if (k) { const n = readForm(); n.kind = k.dataset.kind; saveNote(n, true); $$('[data-kind]').forEach(x => x.classList.toggle('on', x === k)); return; }
-    if (e.target.closest('#ed-sample')) {
-      const ta = $('#ed-body'); ta.value = ta.value.trim() ? TEMPLATE + '\n' + ta.value : TEMPLATE; ta.focus(); ta.setSelectionRange(5, 5); ta.scrollTop = 0;
-      const n = readForm(); saveNote(n); toast('묵상 양식을 맨 위에 넣었어요'); return;
-    }
     const del = e.target.closest('[data-fdel]'); if (del) { e.stopPropagation(); deleteFile(del.dataset.fdel); return; }
     const f = e.target.closest('[data-fid]'); if (f) { openFile(f.dataset.fid); return; }
     if (e.target.closest('#ed-add')) $('#ed-file').click();
