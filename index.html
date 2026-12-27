@@ -16,7 +16,7 @@
   <div id="loading" class="loading">
     <div class="loading-title">말씀 서재</div>
     <div class="loading-sub">개역한글 성경을 불러오는 중…</div>
-    <div class="loading-sub" style="font-size:11px">v1.7.1 #009</div>
+    <div class="loading-sub" style="font-size:11px">v1.7.2 #009</div>
   </div>
 
   <!-- 내 키 입력 -->
@@ -31,7 +31,7 @@
         <div class="muted small" id="home-date"></div>
         <h1 class="serif">오늘의 통독</h1>
       </div>
-      <button class="sync-pill" id="home-sync" type="button"></button>
+      <div class="row-between" style="gap:4px"><button class="sync-pill" id="home-sync" type="button"></button><button class="icon-btn coffee-btn" type="button" data-coffee aria-label="화면 꺼짐 방지"></button></div>
     </header>
     <div class="scroll pad" id="home-body"></div>
   </section>
@@ -49,6 +49,7 @@
         </button>
       </div>
       <div class="row-between" style="gap:0">
+        <button class="icon-btn coffee-btn" type="button" data-coffee aria-label="화면 꺼짐 방지"></button>
         <button class="icon-btn serif fs-btn" id="btn-font" type="button" aria-label="글자 크기·테마">가</button>
         <button class="icon-btn note-btn" id="btn-note" type="button" aria-label="장 노트 펼치기/접기" aria-pressed="false" title="장 노트">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg></button>
@@ -113,6 +114,7 @@
     <div class="search-head">
       <div class="row-between">
         <h1>말씀 찾기</h1>
+        <span class="grow"></span><button class="icon-btn coffee-btn on-dark" type="button" data-coffee aria-label="화면 꺼짐 방지"></button>
         <span class="chip-dark" id="search-badge">오프라인 · 31,101절</span>
       </div>
       <label class="search-box">
@@ -127,7 +129,7 @@
 
   <!-- 기록 -->
   <section class="screen" id="screen-records" hidden>
-    <header class="top"><h1 class="serif">내 기록</h1></header>
+    <header class="top"><h1 class="serif">내 기록</h1><button class="icon-btn coffee-btn" type="button" data-coffee aria-label="화면 꺼짐 방지"></button></header>
     <div class="seg" id="records-seg"></div>
     <div class="scroll pad" id="records-body"></div>
   </section>
@@ -155,5 +157,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 <script src="js/app.js"></script>
+<script src="js/coffee.js"></script>
 </body>
 </html>

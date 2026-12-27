@@ -5,7 +5,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = '1.7.1', DEV_NO = '009';
+const APP_VERSION = '1.7.2', DEV_NO = '009';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

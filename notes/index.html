@@ -20,6 +20,7 @@
     <header class="top">
       <a class="icon-btn" href="../" aria-label="말씀 서재로" title="말씀 서재로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></a>
       <div class="grow"><div class="muted small">말씀 서재와 같은 키</div><h1 class="serif">말씀 노트</h1></div>
+<button class="icon-btn coffee-btn" type="button" data-coffee aria-label="화면 꺼짐 방지"></button>
       <button class="btn primary" type="button" id="btn-new" style="min-height:44px">+ 새 노트</button>
     </header>
     <div class="n-filters" id="n-filters"></div>
@@ -31,6 +32,7 @@
       <button class="icon-btn" type="button" id="ed-back" aria-label="목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
       <div class="grow serif" style="font-size:18px;font-weight:700">노트</div>
       <span class="sync-pill" id="ed-status">자동 저장</span>
+      <button class="icon-btn coffee-btn" type="button" data-coffee aria-label="화면 꺼짐 방지"></button>
       <button class="icon-btn" type="button" id="ed-del" aria-label="노트 지우기" title="노트 지우기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
     </header>
     <div class="scroll pad" id="edit-body"></div>
@@ -40,5 +42,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 <script src="notes.js"></script>
+<script src="../js/coffee.js"></script>
 </body>
 </html>
