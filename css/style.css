@@ -294,3 +294,6 @@ body.note-open #app{max-width:1280px}
 .stepper b{min-width:44px;text-align:center}
 .foot-row{display:flex;justify-content:center;align-items:center;gap:6px;padding-top:6px}
 .copy-link{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:99px;min-height:32px;padding:0 12px;font-size:12px}
+
+.note-sample{border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:99px;min-height:34px;padding:0 12px;font-size:12px;font-weight:700;margin-right:2px;white-space:nowrap}
+.note-head{gap:6px}

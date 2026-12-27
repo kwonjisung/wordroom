@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.6.0';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.6.1';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -1072,6 +1072,14 @@ function bind() {
   $('#btn-font').onclick = openFont;
   $('#btn-note').onclick = () => toggleNote();
   $('#note-close').onclick = () => toggleNote(false);
+  $('#note-sample').onclick = () => {
+    const ta = $('#note-text');
+    const tpl = '제목 : \n\n핵심내용\n1.\n2.\n3.\n\n인물 (간략설명)\n1.\n2.\n3.\n\n장소\n1.\n2.\n3.\n\n궁금점 및 느낀점.\n1.\n2.\n3.\n';
+    const old = ta.value;
+    ta.value = old.trim() ? tpl + '\n' + old : tpl;
+    ta.focus(); ta.setSelectionRange(5, 5); ta.scrollTop = 0;
+    flushNote(); toast('묵상 양식을 맨 위에 넣었어요');
+  };
   $('#note-text').addEventListener('input', () => {
     $('#note-status').textContent = '입력 중…';
     clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600);
