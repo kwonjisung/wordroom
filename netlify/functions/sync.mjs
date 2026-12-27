@@ -11,6 +11,19 @@ async function keyFor(code) {
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
+const SINGLES = ['plan', 'settings', 'last'];
+function mergeDocs(a, b) {
+  const out = {};
+  for (const k of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
+    const x = (a || {})[k], y = (b || {})[k];
+    if (SINGLES.includes(k)) { out[k] = !x ? y || null : !y ? x : ((y.t || 0) > (x.t || 0) ? y : x); continue; }
+    if (typeof x !== 'object' && typeof y !== 'object') continue;
+    out[k] = Object.assign({}, x || {});
+    for (const [i, e] of Object.entries(y || {})) if (!out[k][i] || (e && (e.t || 0) > (out[k][i].t || 0))) out[k][i] = e;
+  }
+  return out;
+}
+
 export default async (req) => {
   let code = '';
   try { code = decodeURIComponent(req.headers.get('x-record-key') || '').normalize('NFC').trim(); } catch { code = ''; }
@@ -27,7 +40,9 @@ export default async (req) => {
     if (text.length > MAX_BYTES) return json({ error: 'too large' }, 413);
     let body; try { body = JSON.parse(text); } catch { return json({ error: 'bad json' }, 400); }
     if (!body || typeof body.doc !== 'object') return json({ error: 'no doc' }, 400);
-    await store.setJSON(key, body.doc);
+    // 서버에서도 항목 단위로 합쳐서 저장 — 예전 버전 앱이 모르는 항목(통독 계획 등)을 보내지 않아도 지워지지 않음
+    const prev = (await store.get(key, { type: 'json' })) || {};
+    await store.setJSON(key, mergeDocs(prev, body.doc));
     return json({ ok: true, savedAt: Date.now() });
   }
   return json({ error: 'method' }, 405);
