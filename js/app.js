@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.7.4';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.7.5';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -858,9 +858,10 @@ function toggleNote(force) {
 }
 /* 밀어서 노트 열고 닫기: ← (오른쪽에서 왼쪽) 열기, → (왼쪽에서 오른쪽) 닫기 */
 function bindNoteSwipe() {
-  const area = $('#screen-read'); let sx = 0, sy = 0, st = 0, track = false;
+  const area = $('#screen-read'); let sx = 0, sy = 0, st = 0, track = false, inNote = null;
   area.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1 || e.target.closest('textarea, input, .action-bar, .read-tools')) { track = false; return; }
+    if (e.touches.length !== 1 || e.target.closest('input, .action-bar, .read-tools')) { track = false; return; }
+    inNote = e.target.closest('textarea');   // 노트 입력칸 위에서는 닫기(→)만 허용
     const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); track = true;
   }, { passive: true });
   area.addEventListener('touchend', e => {
@@ -868,6 +869,7 @@ function bindNoteSwipe() {
     const t = e.changedTouches[0]; const dx = t.clientX - sx, dy = t.clientY - sy;
     if (Date.now() - st > 800 || Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;   // 가로로 분명하게 민 경우만
     if (window.getSelection && String(window.getSelection())) return;                               // 글자 선택 중이면 무시
+    if (inNote && (dx < 0 || inNote.selectionEnd > inNote.selectionStart)) return;                  // 노트 글자를 고르는 중이면 무시
     const open = settings().noteOpen;
     if (dx < 0 && !open) { toggleNote(true); toast('장 노트 열기 (오른쪽으로 밀면 닫혀요)'); }
     else if (dx > 0 && open) { toggleNote(false); toast('장 노트 닫기'); }
