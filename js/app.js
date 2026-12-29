@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.7.6';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.8.0';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -311,7 +311,7 @@ function applySettings() {
   document.body.dataset.theme = s.theme;
   document.documentElement.style.setProperty('--fs', s.fs + 'px');
   document.documentElement.style.setProperty('--lh', String(s.lh));
-  const tc = { paper: '#F7F3EA', navy: '#13294B', green: '#F1F4EE' }[s.theme];
+  const tc = { paper: '#F7F3EA', navy: '#13294B', green: '#F1F4EE', dark: '#1A1815' }[s.theme];
   $('meta[name="theme-color"]').setAttribute('content', tc);
 }
 function updateSettings(p) { setSingle('settings', Object.assign(settings(), p)); applySettings(); persist(); }
@@ -996,7 +996,7 @@ function openFont() {
     };
   });
 }
-const themeRow = () => `<div class="theme-row">${[['paper', '종이', '#F7F3EA', '#8A3B2E'], ['navy', '남색', '#13294B', '#2457D6'], ['green', '초록', '#1F3D2B', '#3E8E5E']]
+const themeRow = () => `<div class="theme-row">${[['paper', '종이', '#F7F3EA', '#8A3B2E'], ['navy', '남색', '#13294B', '#2457D6'], ['green', '초록', '#1F3D2B', '#3E8E5E'], ['dark', '다크', '#1A1815', '#D49A6A']]
   .map(([id, lab, a, b]) => `<button type="button" data-theme="${id}" class="${settings().theme === id ? 'on' : ''}"><i style="background:linear-gradient(90deg,${a} 50%,${b} 50%)"></i>${lab}</button>`).join('')}</div>`;
 
 /* ---------- 검색 ---------- */

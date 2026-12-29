@@ -5,7 +5,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = '1.7.6', DEV_NO = '009';
+const APP_VERSION = '1.8.0', DEV_NO = '009';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -116,7 +116,7 @@ function openSheet(title, html, mount) {
 }
 function closeSheet() { $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; $('#sheet').innerHTML = ''; }
 function show(id) { $$('.screen').forEach(s => s.hidden = s.id !== id); }
-function applyTheme() { const s = DOC.settings && DOC.settings.v; document.body.dataset.theme = (s && s.theme) || 'paper'; }
+function applyTheme() { const s = DOC.settings && DOC.settings.v; const th = (s && s.theme) || 'paper'; document.body.dataset.theme = th; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', { paper: '#F7F3EA', navy: '#13294B', green: '#F1F4EE', dark: '#1A1815' }[th] || '#F7F3EA'); }
 const footer = () => `<div class="foot-row"><span class="ver-btn">말씀 노트 v${APP_VERSION} #${DEV_NO}</span><button type="button" class="copy-link" data-copy-link>링크 복사</button></div>`;
 async function copyLink() { const url = location.origin + location.pathname; try { await navigator.clipboard.writeText(url); toast('앱 링크를 복사했어요'); } catch (e) { toast(url); } }
 
