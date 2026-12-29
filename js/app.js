@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.7.3';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.7.4';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -856,6 +856,23 @@ function toggleNote(force) {
   updateSettings({ noteOpen: open }); renderNote();
   if (open && innerWidth >= 700) setTimeout(() => $('#note-text').focus({ preventScroll: true }), 50);
 }
+/* 밀어서 노트 열고 닫기: ← (오른쪽에서 왼쪽) 열기, → (왼쪽에서 오른쪽) 닫기 */
+function bindNoteSwipe() {
+  const area = $('#screen-read'); let sx = 0, sy = 0, st = 0, track = false;
+  area.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1 || e.target.closest('textarea, input, .action-bar, .read-tools')) { track = false; return; }
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); track = true;
+  }, { passive: true });
+  area.addEventListener('touchend', e => {
+    if (!track) return; track = false;
+    const t = e.changedTouches[0]; const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - st > 800 || Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;   // 가로로 분명하게 민 경우만
+    if (window.getSelection && String(window.getSelection())) return;                               // 글자 선택 중이면 무시
+    const open = settings().noteOpen;
+    if (dx < 0 && !open) { toggleNote(true); toast('장 노트 열기 (오른쪽으로 밀면 닫혀요)'); }
+    else if (dx > 0 && open) { toggleNote(false); toast('장 노트 닫기'); }
+  }, { passive: true });
+}
 function toggleRead(i) {
   const k = `${CH[i].b}:${CH[i].c}`;
   setV('read', k, getV('read', k) ? null : todayStr()); persist();
@@ -1128,6 +1145,7 @@ function bind() {
   $('#btn-book').onclick = () => openToc();
   $('#btn-font').onclick = openFont;
   $('#btn-note').onclick = () => toggleNote();
+  bindNoteSwipe();
   $('#ch-notes').onclick = () => openLinkedNotes(chapterLinks(cur.b, cur.c).all, `${bookName(cur.b)} ${cur.c}장과 연결된 노트`);
   $('#note-close').onclick = () => toggleNote(false);
   $('#note-sample').onclick = () => {
