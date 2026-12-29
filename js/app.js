@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------- 버전 정보 ---------- */
-const APP_VERSION = '1.7.5';   // 업데이트할 때마다 올림
+const APP_VERSION = '1.7.6';   // 업데이트할 때마다 올림
 const DEV_NO = '009';         // 프로그램 번호 — 고정, 바꾸지 않음
 const RELEASED = '2026-12-15';
 
@@ -80,6 +80,7 @@ let DOC = emptyDoc();
 let LOCAL = { syncCode: '', docOwner: '', lastSync: 0, syncState: 'local', recent: [] };
 
 function loadStore() {
+  setTimeout(() => { if (!LOCAL.tbase) { rememberTextBase(DOC); saveLocal(); } }, 0);
   try { DOC = Object.assign(emptyDoc(), JSON.parse(localStorage.getItem(LS_KEY) || '{}')); } catch (e) { DOC = emptyDoc(); }
   try { LOCAL = Object.assign(LOCAL, JSON.parse(localStorage.getItem(LS_LOCAL) || '{}')); } catch (e) {}
 }
@@ -115,6 +116,40 @@ function mergeDocs(a, b) {
   return out;
 }
 
+/* ---------- 노트 글 충돌 합치기 ----------
+ * 장 노트(cnote)·구절 메모(memo)는 장마다 글 한 덩어리라, 두 기기에서 따로 고치면
+ * 나중에 저장한 쪽만 남던 문제가 있었음 → 마지막으로 서로 맞춘 시점(tbase) 이후 양쪽이 모두 바뀌었으면 합침 */
+const TEXT_MAPS = ['cnote', 'memo'];
+function combineText(a, b) {
+  if (!a) return b; if (!b) return a;
+  if (a.includes(b)) return a; if (b.includes(a)) return b;
+  const left = a.split('\n'); const count = {};
+  left.forEach(l => { count[l] = (count[l] || 0) + 1; });
+  const extra = b.split('\n').filter(l => { if (count[l]) { count[l]--; return false; } return true; });
+  while (extra.length && !extra[0].trim()) extra.shift();
+  return extra.length ? a.replace(/\s+$/, '') + '\n\n' + extra.join('\n') : a;
+}
+function joinTextConflicts(local, remote, merged) {
+  LOCAL.tbase = LOCAL.tbase || {}; let joined = false;
+  for (const m of TEXT_MAPS) {
+    const L = local[m] || {}, R = remote[m] || {};
+    for (const k of Object.keys(L)) {
+      const a = L[k], b = R[k]; if (!a || !b || a.t === b.t || a.v === b.v) continue;
+      const base = LOCAL.tbase[m + '|' + k] || 0;
+      if (a.t > base && b.t > base) {                     // 양쪽 모두 마지막으로 맞춘 뒤에 바뀜 = 충돌
+        const v = combineText(a.v, b.v);
+        merged[m][k] = { v, t: now() }; joined = joined || (v !== a.v);
+      }
+    }
+  }
+  if (joined) DOC = merged;
+  return joined;
+}
+function rememberTextBase(doc) {
+  LOCAL.tbase = LOCAL.tbase || {};
+  for (const m of TEXT_MAPS) for (const [k, e] of Object.entries(doc[m] || {})) if (e) LOCAL.tbase[m + '|' + k] = e.t;
+}
+
 /* ---------- 온라인 저장 ---------- */
 let syncTimer = null, syncing = false;
 function scheduleSync() {
@@ -132,10 +167,17 @@ async function syncNow(manual) {
     let remote = emptyDoc();
     if (r.ok) remote = (await r.json()).doc || emptyDoc();
     else if (r.status !== 404) throw new Error('get ' + r.status);
+    if (noteDirty) flushNote();                                   // 쓰던 노트를 먼저 기기에 저장
+    const before = JSON.stringify(DOC);
     const merged = mergeDocs(DOC, remote);
-    const w = await fetch(url, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ doc: merged }) });
-    if (!w.ok) throw new Error('put ' + w.status);
-    const changed = JSON.stringify(merged) !== JSON.stringify(DOC);
+    const joined = joinTextConflicts(DOC, remote, merged);           // 두 기기에서 같은 노트를 고쳤으면 합침
+    if (!r.ok || JSON.stringify(merged) !== JSON.stringify(remote)) {   // 서버에 아직 없거나 달라졌을 때만 올림
+      const w = await fetch(url, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ doc: merged }) });
+      if (!w.ok) throw new Error('put ' + w.status);
+    }
+    rememberTextBase(merged);
+    if (joined) toast('다른 기기에서 쓴 노트 내용을 합쳤어요');
+    const changed = JSON.stringify(merged) !== before;
     DOC = merged; migratePlans();
     localStorage.setItem(LS_KEY, JSON.stringify(DOC));
     LOCAL.lastSync = now(); setSyncState('ok');
@@ -250,6 +292,9 @@ function showKeyScreen() {
   draw();
 }
 function enterApp() { go('home'); syncNow(); }
+/* 다른 기기 변경을 자주 받아오기: 노트를 열거나 누를 때, 그리고 화면을 보고 있는 동안 20초마다 */
+function pullSoon() { if (LOCAL.syncCode && now() - (LOCAL.lastSync || 0) > 1500) syncNow(); }
+setInterval(() => { if (document.visibilityState === 'visible' && LOCAL.syncCode && now() - (LOCAL.lastSync || 0) > 15000) syncNow(); }, 20000);
 /* 말씀 노트에서 성구를 누르면 #read/책/장/절 로 들어옴 */
 function handleHash() {
   const m = location.hash.match(/^#read\/(\d+)\/(\d+)(?:\/(\d+))?/); if (!m || !LOCAL.syncCode) return;
@@ -826,9 +871,9 @@ function readTool(r) {
   }
 }
 /* ---------- 장 노트 (오른쪽 패널, 입력하면 자동 저장) ---------- */
-let noteKey = '', noteTimer = null;
+let noteKey = '', noteTimer = null, noteDirty = false;
 function flushNote() {
-  clearTimeout(noteTimer); noteTimer = null;
+  clearTimeout(noteTimer); noteTimer = null; noteDirty = false;
   const ta = $('#note-text'); if (!ta || !noteKey) return;
   const v = ta.value; const old = getV('cnote', noteKey) || '';
   if (v === old) return;
@@ -843,8 +888,11 @@ function renderNote() {
   const k = `${cur.b}:${cur.c}`;
   if (noteKey && noteKey !== k) flushNote();
   const ta = $('#note-text');
-  if (noteKey !== k || document.activeElement !== ta) {
-    noteKey = k; ta.value = getV('cnote', k) || '';
+  const saved = getV('cnote', k) || '';
+  if (noteKey !== k || (!noteDirty && ta.value !== saved)) {      // 쓰는 중이 아니면 다른 기기 내용도 바로 반영
+    const same = noteKey === k; const s0 = ta.selectionStart, s1 = ta.selectionEnd;
+    noteKey = k; ta.value = saved;
+    if (same && document.activeElement === ta) { try { ta.setSelectionRange(Math.min(s0, saved.length), Math.min(s1, saved.length)); } catch (er) {} }
     const e = DOC.cnote[k];
     $('#note-status').textContent = e && e.v ? `마지막 저장 ${relTime(e.t)}` : '입력하면 자동으로 저장돼요';
   }
@@ -854,6 +902,7 @@ function toggleNote(force) {
   flushNote();
   const open = force != null ? force : !settings().noteOpen;
   updateSettings({ noteOpen: open }); renderNote();
+  if (open) pullSoon();
   if (open && innerWidth >= 700) setTimeout(() => $('#note-text').focus({ preventScroll: true }), 50);
 }
 /* 밀어서 노트 열고 닫기: ← (오른쪽에서 왼쪽) 열기, → (왼쪽에서 오른쪽) 닫기 */
@@ -1158,7 +1207,10 @@ function bind() {
     ta.focus(); ta.setSelectionRange(5, 5); ta.scrollTop = 0;
     flushNote(); toast('묵상 양식을 맨 위에 넣었어요');
   };
+  $('#note-text').addEventListener('focus', pullSoon);
+  $('#note-text').addEventListener('pointerdown', pullSoon);
   $('#note-text').addEventListener('input', () => {
+    noteDirty = true;
     $('#note-status').textContent = '입력 중…';
     clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 600);
   });
